@@ -2043,6 +2043,7 @@ bool init_netplay(const char *server, unsigned port, const char *mitm_session)
 {
    netplay_t *netplay;
    struct retro_callbacks cbs     = {0};
+   struct netplay_callbacks netplay_cbs;
    uint64_t serialization_quirks  = 0;
    uint32_t quirks                = 0;
    settings_t *settings           = config_get_ptr();
@@ -2087,6 +2088,11 @@ bool init_netplay(const char *server, unsigned port, const char *mitm_session)
    core_set_default_callbacks(&cbs);
    if (!core_set_netplay_callbacks())
       goto failure;
+   netplay_cbs.frame_cb        = cbs.frame_cb;
+   netplay_cbs.sample_cb       = cbs.sample_cb;
+   netplay_cbs.sample_batch_cb = cbs.sample_batch_cb;
+   netplay_cbs.state_cb        = cbs.state_cb;
+   netplay_cbs.poll_cb         = cbs.poll_cb;
 
    /* Map the core's quirks to our quirks. A core that sends packets of its
     * own is never asked for a state, so there is none to wait for: waiting
@@ -2160,7 +2166,7 @@ bool init_netplay(const char *server, unsigned port, const char *mitm_session)
    netplay        = netplay_new(
       server, mitm, port, mitm_session,
       settings->ints.netplay_check_frames,
-      &cbs,
+      &netplay_cbs,
       &netplay_retroarch_core,
       settings->bools.netplay_nat_traversal,
 #ifdef HAVE_DISCORD
@@ -2585,8 +2591,19 @@ bool netplay_driver_ctl(enum rarch_netplay_ctl_state state, void *data)
 
       case RARCH_NETPLAY_CTL_LOAD_SAVESTATE:
          if (netplay && netplay->modus != NETPLAY_MODUS_CORE_PACKET_INTERFACE)
-            netplay_load_savestate(netplay,
-               (retro_ctx_serialize_info_t*)data, true);
+         {
+            const retro_ctx_serialize_info_t *info =
+               (const retro_ctx_serialize_info_t*)data;
+            netplay_serial_info_t state;
+
+            if (info)
+            {
+               state.data_const = info->data_const;
+               state.data       = info->data;
+               state.size       = info->size;
+            }
+            netplay_load_savestate(netplay, info ? &state : NULL, true);
+         }
          break;
 
       case RARCH_NETPLAY_CTL_RESET:

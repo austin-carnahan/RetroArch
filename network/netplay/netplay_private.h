@@ -733,6 +733,25 @@ struct netplay_settings
  * The strings stay valid until the next call. */
 const struct netplay_settings *netplay_settings(void);
 
+/* A savestate buffer: data to write into, or data_const to read */
+typedef struct netplay_serial_info
+{
+   const void *data_const;
+   void *data;
+   size_t size;
+} netplay_serial_info_t;
+
+/* The frontend's own libretro callbacks, which netplay's wrappers pass
+ * frames, audio and input queries on to */
+struct netplay_callbacks
+{
+   retro_video_refresh_t frame_cb;
+   retro_audio_sample_t sample_cb;
+   retro_audio_sample_batch_t sample_batch_cb;
+   retro_input_state_t state_cb;
+   retro_input_poll_t poll_cb;
+};
+
 /* The engine reaches the frontend two ways. The functions declared in
  * this section are services each frontend defines once. The
  * table below holds operations on the loaded core, called on the
@@ -812,7 +831,7 @@ struct netplay
    retro_time_t next_announce;
    retro_time_t next_ping;
 
-   struct retro_callbacks cbs;
+   struct netplay_callbacks cbs;
    const struct netplay_core_callbacks *core;
 
    /* Compression transcoder */
@@ -1120,7 +1139,7 @@ bool netplay_cmd_mode(netplay_t *netplay,
  * Inform Netplay of a savestate load and send it to the other side
  **/
 void netplay_load_savestate(netplay_t *netplay,
-      retro_ctx_serialize_info_t *serial_info, bool save);
+      netplay_serial_info_t *serial_info, bool save);
 
 void netplay_mdns_publish(netplay_t *netplay);
 void netplay_mdns_unpublish(void);
@@ -1139,7 +1158,7 @@ bool netplay_wants_lockstep(const struct netplay_settings *settings,
       const struct netplay_core_callbacks *core);
 netplay_t *netplay_new(const char *server, const char *mitm,
       uint16_t port, const char *mitm_session,
-      uint32_t check_frames, const struct retro_callbacks *cb,
+      uint32_t check_frames, const struct netplay_callbacks *cb,
       const struct netplay_core_callbacks *core,
       bool nat_traversal, const char *nick, uint32_t quirks,
       enum netplay_modus modus);

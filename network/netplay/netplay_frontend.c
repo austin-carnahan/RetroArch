@@ -125,8 +125,8 @@ static const struct retro_netpacket_callback *netplay_netpacket(
    return netplay->core->netpacket ? netplay->core->netpacket() : NULL;
 }
 
-static bool netplay_build_savestate(netplay_t* netplay, retro_ctx_serialize_info_t* serial_info, bool force_capture_achievements);
-static bool netplay_process_savestate(netplay_t* netplay, retro_ctx_serialize_info_t* serial_info);
+static bool netplay_build_savestate(netplay_t* netplay, netplay_serial_info_t* serial_info, bool force_capture_achievements);
+static bool netplay_process_savestate(netplay_t* netplay, netplay_serial_info_t* serial_info);
 static bool netplay_grow_states(netplay_t *netplay, size_t state_size);
 static bool netplay_init_socket_buffers(netplay_t *netplay);
 
@@ -2029,7 +2029,7 @@ static bool netplay_lockstep_take_crc(netplay_t *netplay,
       {
          if (!have_state && netplay_lockstep_fit_state(netplay))
          {
-            retro_ctx_serialize_info_t serial_info = {0};
+            netplay_serial_info_t serial_info = {0};
             serial_info.data = delta->state;
             have_state       = netplay_build_savestate(netplay,
                   &serial_info, false);
@@ -3628,7 +3628,7 @@ bool netplay_sync_pre_frame(netplay_t *netplay)
       /* Don't serialize until it's safe. */
       if (!(netplay->quirks & NETPLAY_QUIRK_INITIALIZATION))
       {
-         retro_ctx_serialize_info_t serial_info = {0};
+         netplay_serial_info_t serial_info = {0};
          struct delta_frame *delta = &netplay->buffer[netplay->run_ptr];
          bool lockstep   = (netplay->flags & NETPLAY_FLAG_LOCKSTEP) ? true : false;
          /* lockstep sends while it waits: the peer it waits on may be
@@ -3885,7 +3885,7 @@ static void netplay_sync_input_post_frame(netplay_t *netplay, bool stalled)
    if ((netplay->flags & NETPLAY_FLAG_FORCE_REWIND) ||
        netplay->replay_frame_count < netplay->run_frame_count)
    {
-      retro_ctx_serialize_info_t serial_info;
+      netplay_serial_info_t serial_info;
 
       /* Replay frames. */
       netplay->flags |= NETPLAY_FLAG_IS_REPLAY;
@@ -7295,7 +7295,7 @@ bool netplay_wants_lockstep(const struct netplay_settings *settings,
 
 netplay_t *netplay_new(const char *server, const char *mitm,
       uint16_t port, const char *mitm_session,
-      uint32_t check_frames, const struct retro_callbacks *cb,
+      uint32_t check_frames, const struct netplay_callbacks *cb,
       const struct netplay_core_callbacks *core,
       bool nat_traversal, const char *nick, uint32_t quirks,
       enum netplay_modus modus)
@@ -7447,7 +7447,7 @@ failure:
  * scheme.
  */
 static void netplay_send_savestate(netplay_t *netplay,
-   retro_ctx_serialize_info_t *serial_info, uint32_t cx,
+   netplay_serial_info_t *serial_info, uint32_t cx,
    struct compression_transcoder *z, bool is_legacy_data)
 {
    uint32_t header[4];
@@ -7679,7 +7679,7 @@ void netplay_core_reset(netplay_t *netplay)
 }
 
 static bool netplay_process_savestate1(netplay_t *netplay,
-      retro_ctx_serialize_info_t *serial_info)
+      netplay_serial_info_t *serial_info)
 {
 #ifdef HAVE_CHEEVOS
    const struct netplay_settings *settings = netplay_settings();
@@ -7768,7 +7768,7 @@ static bool netplay_process_savestate1(netplay_t *netplay,
    return true;
 }
 
-static bool netplay_process_savestate(netplay_t* netplay, retro_ctx_serialize_info_t* serial_info)
+static bool netplay_process_savestate(netplay_t* netplay, netplay_serial_info_t* serial_info)
 {
    NETPLAY_ASSERT_MODUS(NETPLAY_MODUS_INPUT_FRAME_SYNC);
 
@@ -7790,7 +7790,7 @@ static bool netplay_process_savestate(netplay_t* netplay, retro_ctx_serialize_in
    }
 }
 
-static bool netplay_build_savestate(netplay_t* netplay, retro_ctx_serialize_info_t* serial_info, bool force_capture_achievements)
+static bool netplay_build_savestate(netplay_t* netplay, netplay_serial_info_t* serial_info, bool force_capture_achievements)
 {
    uint8_t* buffer = (uint8_t*)serial_info->data;
    uint8_t* output = buffer;
@@ -7844,9 +7844,9 @@ static bool netplay_build_savestate(netplay_t* netplay, retro_ctx_serialize_info
 }
 
 void netplay_load_savestate(netplay_t *netplay,
-      retro_ctx_serialize_info_t *serial_info, bool save)
+      netplay_serial_info_t *serial_info, bool save)
 {
-   retro_ctx_serialize_info_t tmp_serial_info = {0};
+   netplay_serial_info_t tmp_serial_info = {0};
    NETPLAY_ASSERT_MODUS(NETPLAY_MODUS_INPUT_FRAME_SYNC);
 
    if (!serial_info)
