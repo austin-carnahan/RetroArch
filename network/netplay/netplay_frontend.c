@@ -307,6 +307,12 @@ const char *netplay_msg_str(enum netplay_msg msg)
 {
    switch (msg)
    {
+      case NETPLAY_MSG_CONTENT_CRC32S_DIFFER:
+         return msg_hash_to_str(MSG_CONTENT_CRC32S_DIFFER);
+      case NETPLAY_MSG_CONTENT_NETPACKET_CRC32S_DIFFER:
+         return msg_hash_to_str(MSG_CONTENT_NETPACKET_CRC32S_DIFFER);
+      case NETPLAY_MSG_DIFFERENT_CORE_VERSIONS:
+         return msg_hash_to_str(MSG_NETPLAY_DIFFERENT_CORE_VERSIONS);
       case NETPLAY_MSG_CONNECTED_TO:
          return msg_hash_to_str(MSG_CONNECTED_TO);
       case NETPLAY_MSG_CONNECTION_SLOT:
@@ -2104,8 +2110,8 @@ static bool netplay_handshake_pre_info(netplay_t *netplay,
       if (!string_is_equal_case_insensitive(
             info_buf.core_version, my_core_version))
       {
-         const char *_msg = msg_hash_to_str(
-               MSG_NETPLAY_DIFFERENT_CORE_VERSIONS);
+         const char *_msg = netplay_msg_str(
+               NETPLAY_MSG_DIFFERENT_CORE_VERSIONS);
          netplay_log(NETPLAY_LOG_WARN, "[Netplay] %s\n", _msg);
          if (!(netplay->flags & NETPLAY_FLAG_IS_SERVER) && extra_notifications)
             netplay_notice(NETPLAY_NOTICE_WARNING, _msg, strlen(_msg));
@@ -2118,9 +2124,9 @@ static bool netplay_handshake_pre_info(netplay_t *netplay,
    if (content_crc && ntohl(info_buf.content_crc) != content_crc)
    {
       /* Warning of a different severety when using netpacket interface */
-      const char *_msg = msg_hash_to_str(
+      const char *_msg = netplay_msg_str(
             netplay->modus == NETPLAY_MODUS_CORE_PACKET_INTERFACE ?
-            MSG_CONTENT_NETPACKET_CRC32S_DIFFER : MSG_CONTENT_CRC32S_DIFFER);
+            NETPLAY_MSG_CONTENT_NETPACKET_CRC32S_DIFFER : NETPLAY_MSG_CONTENT_CRC32S_DIFFER);
       netplay_log(NETPLAY_LOG_WARN, "[Netplay] %s\n", _msg);
       if (!(netplay->flags & NETPLAY_FLAG_IS_SERVER) && extra_notifications)
          netplay_notice(NETPLAY_NOTICE_WARNING, _msg, strlen(_msg));
@@ -5807,8 +5813,8 @@ static void netplay_handle_play_spectate(netplay_t *netplay,
                      }
                      else
                      {
-                        const char *_msg = msg_hash_to_str(
-                           MSG_NETPLAY_CANNOT_PLAY_NOT_AVAILABLE);
+                        const char *_msg = netplay_msg_str(
+                           NETPLAY_MSG_CANNOT_PLAY_NOT_AVAILABLE);
                         netplay_log(NETPLAY_LOG_INFO, "[Netplay] %s\n", _msg);
                         netplay_notice(NETPLAY_NOTICE_INFO, _msg, strlen(_msg));
                      }
@@ -5871,8 +5877,8 @@ static void netplay_handle_play_spectate(netplay_t *netplay,
                      }
                      else
                      {
-                        const char *_msg = msg_hash_to_str(
-                           MSG_NETPLAY_CANNOT_PLAY_NO_SLOTS);
+                        const char *_msg = netplay_msg_str(
+                           NETPLAY_MSG_CANNOT_PLAY_NO_SLOTS);
                         netplay_log(NETPLAY_LOG_INFO, "[Netplay] %s\n", _msg);
                         netplay_notice(NETPLAY_NOTICE_INFO, _msg, strlen(_msg));
                      }
