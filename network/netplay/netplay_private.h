@@ -557,6 +557,17 @@ enum netplay_flags
    NETPLAY_FLAG_STATE_CRC_UNUSABLE            = (1 << 17)
 };
 
+enum netplay_log_level
+{
+   NETPLAY_LOG_DEBUG = 0,
+   NETPLAY_LOG_INFO,
+   NETPLAY_LOG_WARN,
+   NETPLAY_LOG_ERROR
+};
+
+/* The engine's log output. The frontend decides where it goes. */
+void netplay_log(enum netplay_log_level level, const char *fmt, ...);
+
 /* Core operations on the emulation thread. State callbacks use the core's
  * rollback savestate context. */
 struct netplay_core_callbacks

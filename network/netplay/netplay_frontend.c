@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <stdint.h>  /* uintptr_t, for the query generation token */
+#include <stdarg.h>
 #include <sys/types.h>
 #include <file/archive_file.h>
 #include <streams/interface_stream.h>
@@ -101,7 +102,7 @@
       int on = 1; \
       if (setsockopt((fd), IPPROTO_TCP, TCP_NODELAY, \
             (const char *) &on, sizeof(on)) < 0) \
-         RARCH_WARN("[Netplay] Could not set netplay TCP socket to nodelay. Expect jitter.\n"); \
+         netplay_log(NETPLAY_LOG_WARN, "[Netplay] Could not set netplay TCP socket to nodelay. Expect jitter.\n"); \
    }
 #else
 #define SET_TCP_NODELAY(fd)
@@ -110,7 +111,7 @@
 #if defined(F_SETFD) && defined(FD_CLOEXEC)
 #define SET_FD_CLOEXEC(fd) \
    if (fcntl((fd), F_SETFD, FD_CLOEXEC) < 0) \
-      RARCH_WARN("[Netplay] Cannot set netplay port to close-on-exec. It may fail to reopen.\n");
+      netplay_log(NETPLAY_LOG_WARN, "[Netplay] Cannot set netplay port to close-on-exec. It may fail to reopen.\n");
 #else
 #define SET_FD_CLOEXEC(fd)
 #endif
@@ -271,6 +272,35 @@ static bool netplay_retroarch_unserialize(const void *data, size_t size)
    info.data       = NULL;
    info.size       = size;
    return core_unserialize_special(&info);
+}
+
+/* RetroArch's log functions take a format but no va_list on every
+ * platform, so format the line here and keep their verbosity checks. */
+void netplay_log(enum netplay_log_level level, const char *fmt, ...)
+{
+   char line[1024];
+   va_list ap;
+
+   va_start(ap, fmt);
+   vsnprintf(line, sizeof(line), fmt, ap);
+   va_end(ap);
+
+   switch (level)
+   {
+      case NETPLAY_LOG_DEBUG:
+         RARCH_DBG("%s", line);
+         break;
+      case NETPLAY_LOG_INFO:
+         RARCH_LOG("%s", line);
+         break;
+      case NETPLAY_LOG_WARN:
+         RARCH_WARN("%s", line);
+         break;
+      case NETPLAY_LOG_ERROR:
+      default:
+         RARCH_ERR("%s", line);
+         break;
+   }
 }
 
 net_driver_state_t *networking_state_get_ptr(void)
@@ -1251,13 +1281,13 @@ bool netplay_handshake_init(netplay_t *netplay,
       if ((netplay->flags & NETPLAY_FLAG_IS_SERVER))
       {
          _msg = msg_hash_to_str(MSG_FAILED_TO_CONNECT_TO_CLIENT);
-         RARCH_ERR("[Netplay] %s\n", _msg);
+         netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
          return false;
       }
       else
       {
          _msg = msg_hash_to_str(MSG_FAILED_TO_CONNECT_TO_HOST);
-         RARCH_ERR("[Netplay] %s\n", _msg);
+         netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
          goto error;
       }
    }
@@ -1289,15 +1319,15 @@ bool netplay_handshake_init(netplay_t *netplay,
             break;
          case FULL_MAGIC:
             _msg = msg_hash_to_str(MSG_NETPLAY_HOST_FULL);
-            RARCH_ERR("[Netplay] %s\n", _msg);
+            netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
             goto error;
          case BANNED_MAGIC:
             _msg = msg_hash_to_str(MSG_NETPLAY_BANNED);
-            RARCH_ERR("[Netplay] %s\n", _msg);
+            netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
             goto error;
          default:
             _msg = msg_hash_to_str(MSG_NETPLAY_NOT_RETROARCH);
-            RARCH_ERR("[Netplay] %s\n", _msg);
+            netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
             goto error;
       }
    }
@@ -1307,13 +1337,13 @@ bool netplay_handshake_init(netplay_t *netplay,
       if ((netplay->flags & NETPLAY_FLAG_IS_SERVER))
       {
          _msg = msg_hash_to_str(MSG_FAILED_TO_RECEIVE_HEADER_FROM_CLIENT);
-         RARCH_ERR("[Netplay] %s\n", _msg);
+         netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
          return false;
       }
       else
       {
          _msg = msg_hash_to_str(MSG_FAILED_TO_RECEIVE_HEADER_FROM_HOST);
-         RARCH_ERR("[Netplay] %s\n", _msg);
+         netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
          goto error;
       }
    }
@@ -1339,7 +1369,7 @@ bool netplay_handshake_init(netplay_t *netplay,
          netplay_handshake_init_send(netplay, connection, 0);
 
          _msg = msg_hash_to_str(MSG_NETPLAY_OUT_OF_DATE);
-         RARCH_ERR("[Netplay] %s\n", _msg);
+         netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
          return false;
       }
 
@@ -1359,7 +1389,7 @@ bool netplay_handshake_init(netplay_t *netplay,
             connection->netplay_protocol > HIGH_NETPLAY_PROTOCOL_VERSION)
       {
          _msg = msg_hash_to_str(MSG_NETPLAY_OUT_OF_DATE);
-         RARCH_ERR("[Netplay] %s\n", _msg);
+         netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
          goto error;
       }
    }
@@ -1370,7 +1400,7 @@ bool netplay_handshake_init(netplay_t *netplay,
       if (ntohl(header[1]) != NETPLAY_PLATFORM_MAGIC)
       {
          _msg = msg_hash_to_str(MSG_NETPLAY_PLATFORM_DEPENDENT);
-         RARCH_ERR("[Netplay] %s\n", _msg);
+         netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
 
          if ((netplay->flags & NETPLAY_FLAG_IS_SERVER))
             return false;
@@ -1382,7 +1412,7 @@ bool netplay_handshake_init(netplay_t *netplay,
       if (netplay_endian_mismatch(NETPLAY_PLATFORM_MAGIC, ntohl(header[1])))
       {
          _msg = msg_hash_to_str(MSG_NETPLAY_ENDIAN_DEPENDENT);
-         RARCH_ERR("[Netplay] %s\n", _msg);
+         netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
 
          if ((netplay->flags & NETPLAY_FLAG_IS_SERVER))
             return false;
@@ -1396,7 +1426,7 @@ bool netplay_handshake_init(netplay_t *netplay,
 
       /* We allow the connection but warn that this could cause issues. */
       _msg = msg_hash_to_str(MSG_NETPLAY_DIFFERENT_VERSIONS);
-      RARCH_WARN("[Netplay] %s\n", _msg);
+      netplay_log(NETPLAY_LOG_WARN, "[Netplay] %s\n", _msg);
       if (!(netplay->flags & NETPLAY_FLAG_IS_SERVER) && settings->bools.notification_show_netplay_extra)
          runloop_msg_queue_push(_msg, strlen(_msg), 1, 180, false, NULL,
             MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_INFO);
@@ -1458,7 +1488,7 @@ static void netplay_handshake_ready(netplay_t *netplay,
             msg_hash_to_str(MSG_GOT_CONNECTION_FROM),
             connection->nick);
 
-      RARCH_LOG("[Netplay] %s %u\n", msg_hash_to_str(MSG_CONNECTION_SLOT),
+      netplay_log(NETPLAY_LOG_INFO, "[Netplay] %s %u\n", msg_hash_to_str(MSG_CONNECTION_SLOT),
          slot);
 
       /* Send them the savestate */
@@ -1472,7 +1502,7 @@ static void netplay_handshake_ready(netplay_t *netplay,
             connection->nick);
    }
 
-   RARCH_LOG("[Netplay] %s\n", msg);
+   netplay_log(NETPLAY_LOG_INFO, "[Netplay] %s\n", msg);
    /* Useful notification to the client in figuring out
       if a connection was successfully made before an error,
       but not as useful to the server.
@@ -1750,7 +1780,7 @@ static bool netplay_handshake_pre_nick(netplay_t *netplay,
             MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_INFO);
       }
 
-      RARCH_ERR("[Netplay] %s\n", _msg);
+      netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
       return false;
    }
 
@@ -1813,7 +1843,7 @@ static bool netplay_handshake_pre_password(netplay_t *netplay,
          || ntohl(password_buf.cmd[0]) != NETPLAY_CMD_PASSWORD
          || ntohl(password_buf.cmd[1]) != sizeof(password_buf.password))
    {
-      RARCH_ERR("[Netplay] Failed to receive netplay password.\n");
+      netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Failed to receive netplay password.\n");
       return false;
    }
 
@@ -1846,7 +1876,7 @@ static bool netplay_handshake_pre_password(netplay_t *netplay,
    /* Just disconnect if it was wrong */
    if (!correct)
    {
-      RARCH_WARN("[Netplay] A client tried to connect with the wrong password.\n");
+      netplay_log(NETPLAY_LOG_WARN, "[Netplay] A client tried to connect with the wrong password.\n");
       return false;
    }
 
@@ -1885,7 +1915,7 @@ static bool netplay_handshake_pre_info(netplay_t *netplay,
       {
          const char *_msg =
             msg_hash_to_str(MSG_NETPLAY_INCORRECT_PASSWORD);
-         RARCH_ERR("[Netplay] %s\n", _msg);
+         netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
          runloop_msg_queue_push(_msg, strlen(_msg), 1, 180, false, NULL,
             MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_INFO);
          return false;
@@ -1894,7 +1924,7 @@ static bool netplay_handshake_pre_info(netplay_t *netplay,
 
    if (recvd < 0 || ntohl(info_buf.cmd[0]) != NETPLAY_CMD_INFO)
    {
-      RARCH_ERR("[Netplay] Failed to receive netplay info.\n");
+      netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Failed to receive netplay info.\n");
       return false;
    }
 
@@ -1912,7 +1942,7 @@ static bool netplay_handshake_pre_info(netplay_t *netplay,
       if (cmd_size)
       {
          /* Huh? */
-         RARCH_ERR("[Netplay] Invalid NETPLAY_CMD_INFO payload size.\n");
+         netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Invalid NETPLAY_CMD_INFO payload size.\n");
          return false;
       }
 
@@ -1938,7 +1968,7 @@ static bool netplay_handshake_pre_info(netplay_t *netplay,
       {
          /* Wrong core! */
          const char *_msg = msg_hash_to_str(MSG_NETPLAY_DIFFERENT_CORES);
-         RARCH_ERR("[Netplay] %s\n", _msg);
+         netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
          if (!(netplay->flags & NETPLAY_FLAG_IS_SERVER))
             runloop_msg_queue_push(_msg, strlen(_msg), 1, 180, false, NULL,
                MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_ERROR);
@@ -1960,7 +1990,7 @@ static bool netplay_handshake_pre_info(netplay_t *netplay,
       {
          const char *_msg = msg_hash_to_str(
                MSG_NETPLAY_DIFFERENT_CORE_VERSIONS);
-         RARCH_WARN("[Netplay] %s\n", _msg);
+         netplay_log(NETPLAY_LOG_WARN, "[Netplay] %s\n", _msg);
          if (!(netplay->flags & NETPLAY_FLAG_IS_SERVER) && extra_notifications)
             runloop_msg_queue_push(_msg, strlen(_msg), 1, 180, false, NULL,
                MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_WARNING);
@@ -1976,7 +2006,7 @@ static bool netplay_handshake_pre_info(netplay_t *netplay,
       const char *_msg = msg_hash_to_str(
             netplay->modus == NETPLAY_MODUS_CORE_PACKET_INTERFACE ?
             MSG_CONTENT_NETPACKET_CRC32S_DIFFER : MSG_CONTENT_CRC32S_DIFFER);
-      RARCH_WARN("[Netplay] %s\n", _msg);
+      netplay_log(NETPLAY_LOG_WARN, "[Netplay] %s\n", _msg);
       if (!(netplay->flags & NETPLAY_FLAG_IS_SERVER) && extra_notifications)
          runloop_msg_queue_push(_msg, strlen(_msg), 1, 180, false, NULL,
             MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_WARNING);
@@ -2062,7 +2092,7 @@ static bool netplay_handshake_pre_sync(netplay_t *netplay,
    RECV(cmd, sizeof(cmd))
    {
       const char *_msg = msg_hash_to_str(MSG_PING_TOO_HIGH);
-      RARCH_ERR("[Netplay] %s\n", _msg);
+      netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
       runloop_msg_queue_push(_msg, strlen(_msg), 1, 180, false, NULL,
          MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_INFO);
       return false;
@@ -2082,7 +2112,7 @@ static bool netplay_handshake_pre_sync(netplay_t *netplay,
             /* Client nick */
             + NETPLAY_NICK_LEN))
    {
-      RARCH_ERR("[Netplay] Failed to receive netplay sync.\n");
+      netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Failed to receive netplay sync.\n");
       return false;
    }
 
@@ -2099,7 +2129,7 @@ static bool netplay_handshake_pre_sync(netplay_t *netplay,
    client_num &= ~NETPLAY_CMD_SYNC_BIT_PAUSED;
    if (client_num == 0 || client_num >= MAX_CLIENTS)
    {
-      RARCH_ERR("[Netplay] Received invalid client number in NETPLAY_CMD_SYNC.\n");
+      netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Received invalid client number in NETPLAY_CMD_SYNC.\n");
       return false;
    }
    if (paused)
@@ -2176,7 +2206,7 @@ static bool netplay_handshake_pre_sync(netplay_t *netplay,
       memcpy(netplay->nick, new_nick, sizeof(netplay->nick));
       _len = snprintf(msg, sizeof(msg),
          msg_hash_to_str(MSG_NETPLAY_CHANGED_NICK), new_nick);
-      RARCH_LOG("[Netplay] %s\n", msg);
+      netplay_log(NETPLAY_LOG_INFO, "[Netplay] %s\n", msg);
       runloop_msg_queue_push(msg, _len, 1, 180, false, NULL,
          MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_INFO);
    }
@@ -2218,7 +2248,7 @@ static bool netplay_handshake_pre_sync(netplay_t *netplay,
       if (recvd < 0)
       {
          free(sram_buf);
-         RARCH_ERR("[Netplay] %s\n",
+         netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n",
             msg_hash_to_str(MSG_FAILED_TO_RECEIVE_SRAM_DATA_FROM_HOST));
          return false;
       }
@@ -2252,7 +2282,7 @@ static bool netplay_handshake_pre_sync(netplay_t *netplay,
                (remote_sram_size > sizeof(sram_buf)) ?
                   sizeof(sram_buf) : remote_sram_size)
          {
-            RARCH_ERR("[Netplay] %s\n",
+            netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n",
                msg_hash_to_str(MSG_FAILED_TO_RECEIVE_SRAM_DATA_FROM_HOST));
             return false;
          }
@@ -3968,14 +3998,14 @@ static void netplay_check_frame_crc(netplay_t *netplay,
       netplay->flags |= NETPLAY_FLAG_CRC_VALIDITY_CHECKED;
    else if (!(netplay->flags & NETPLAY_FLAG_CRC_VALIDITY_CHECKED))
    {
-      RARCH_WARN("[Netplay] CRCs differ from the host's right after its "
+      netplay_log(NETPLAY_LOG_WARN, "[Netplay] CRCs differ from the host's right after its "
             "state was loaded; desync checks are off for this core.\n");
       netplay->flags &= ~NETPLAY_FLAG_CRCS_VALID;
    }
    else if (netplay->check_frames)
       netplay_cmd_request_savestate(netplay);
    else
-      RARCH_WARN("[Netplay] Netplay CRCs mismatch!\n");
+      netplay_log(NETPLAY_LOG_WARN, "[Netplay] Netplay CRCs mismatch!\n");
 }
 
 static void netplay_handle_frame_hash(netplay_t *netplay,
@@ -4120,7 +4150,7 @@ static int handle_mitm_connection(netplay_t *netplay, netplay_address_t *addr,
          if (!socket_wait(fd, NULL, &ready, 0))
          {
             /* Error */
-            RARCH_ERR("[Netplay] Tunnel link connection failed.\n");
+            netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Tunnel link connection failed.\n");
          }
          else if (ready)
          {
@@ -4139,13 +4169,13 @@ static int handle_mitm_connection(netplay_t *netplay, netplay_address_t *addr,
                new_fd = fd;
                memcpy(addr, &netplay->mitm_handler->pending[i].addr,
                   sizeof(*addr));
-               RARCH_LOG("[Netplay] Tunnel link connection completed.\n");
+               netplay_log(NETPLAY_LOG_INFO, "[Netplay] Tunnel link connection completed.\n");
             }
             else
             {
                /* We couldn't send the peer id in one call. Assume error. */
                socket_close(fd);
-               RARCH_ERR("[Netplay] Tunnel link connection failed after handshake.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Tunnel link connection failed after handshake.\n");
             }
 
             netplay->mitm_handler->pending[i].fd = -1;
@@ -4159,7 +4189,7 @@ static int handle_mitm_connection(netplay_t *netplay, netplay_address_t *addr,
             if (ctime < timeout)
                continue;
 
-            RARCH_ERR("[Netplay] Tunnel link connection timeout.\n");
+            netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Tunnel link connection timeout.\n");
          }
 
          socket_close(fd);
@@ -4188,7 +4218,7 @@ static int handle_mitm_connection(netplay_t *netplay, netplay_address_t *addr,
          len);
       if (recvd < 0 || (size_t)recvd > len)
       {
-         RARCH_ERR("[Netplay] Tunnel server error.\n");
+         netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Tunnel server error.\n");
          goto critical_failure;
       }
 
@@ -4210,7 +4240,7 @@ static int handle_mitm_connection(netplay_t *netplay, netplay_address_t *addr,
                   len);
             if (recvd < 0 || (size_t)recvd > len)
             {
-               RARCH_ERR("[Netplay] Tunnel server error.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Tunnel server error.\n");
                goto critical_failure;
             }
 
@@ -4219,7 +4249,7 @@ static int handle_mitm_connection(netplay_t *netplay, netplay_address_t *addr,
             break;
          }
          default:
-            RARCH_ERR("[Netplay] Received unknown additional data from tunnel server.\n");
+            netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Received unknown additional data from tunnel server.\n");
             goto critical_failure;
       }
    }
@@ -4265,7 +4295,7 @@ static int handle_mitm_connection(netplay_t *netplay, netplay_address_t *addr,
                            sizeof(req_addr))
                      {
                         socket_close(fd);
-                        RARCH_ERR("[Netplay] Tunnel peer address request failed.\n");
+                        netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Tunnel peer address request failed.\n");
                         goto critical_failure;
                      }
 
@@ -4277,22 +4307,22 @@ static int handle_mitm_connection(netplay_t *netplay, netplay_address_t *addr,
                         sizeof(netplay->mitm_handler->pending[i].id));
                      netplay->mitm_handler->pending[i].timeout  =
                         ctime + 15000000; /* 15 seconds */
-                     RARCH_LOG("[Netplay] Queued tunnel link connection.\n");
+                     netplay_log(NETPLAY_LOG_INFO, "[Netplay] Queued tunnel link connection.\n");
                   }
                   else
                   {
                      socket_close(fd);
-                     RARCH_ERR("[Netplay] Failed to connect to tunnel server.\n");
+                     netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Failed to connect to tunnel server.\n");
                   }
                }
                else
                {
-                  RARCH_ERR("[Netplay] Failed to create socket for tunnel link connection.\n");
+                  netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Failed to create socket for tunnel link connection.\n");
                }
             }
             else
             {
-               RARCH_WARN("[Netplay] Cannot create any more tunnel link connections.\n");
+               netplay_log(NETPLAY_LOG_WARN, "[Netplay] Cannot create any more tunnel link connections.\n");
             }
 
             break;
@@ -4346,14 +4376,14 @@ static int handle_mitm_connection(netplay_t *netplay, netplay_address_t *addr,
                   ping, _len, true) != (ssize_t)_len)
             {
                /* We couldn't send our ping reply in one call. Assume error. */
-               RARCH_ERR("[Netplay] Tunnel ping reply failed.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Tunnel ping reply failed.\n");
                goto critical_failure;
             }
 
             break;
          }
          default:
-            RARCH_ERR("[Netplay] Received unknown magic from tunnel server.\n");
+            netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Received unknown magic from tunnel server.\n");
             goto critical_failure;
       }
    }
@@ -4727,7 +4757,7 @@ static void netplay_sync_input_post_frame(netplay_t *netplay, bool stalled)
       serial_info.data_const = netplay->buffer[netplay->replay_ptr].state;
       serial_info.size       = netplay->state_size;
       if (!netplay_process_savestate(netplay, &serial_info))
-         RARCH_ERR("[Netplay] Netplay savestate loading failed: Prepare for desync!\n");
+         netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Netplay savestate loading failed: Prepare for desync!\n");
 
       /* A state that arrived past the frame we would run next (a lagging
        * client given a lockstep host's state) is that frame now: run on
@@ -4789,18 +4819,18 @@ static void netplay_sync_input_post_frame(netplay_t *netplay, bool stalled)
 #ifdef DEBUG_NONDETERMINISTIC_CORES
          if (ptr->have_remote && netplay_delta_frame_ready(netplay, &netplay->buffer[netplay->replay_ptr], netplay->replay_frame_count))
          {
-            RARCH_LOG("PRE  %u: %X\n", netplay->replay_frame_count-1, netplay->state_size ? netplay_delta_frame_crc(netplay, ptr) : 0);
+            netplay_log(NETPLAY_LOG_INFO, "PRE  %u: %X\n", netplay->replay_frame_count-1, netplay->state_size ? netplay_delta_frame_crc(netplay, ptr) : 0);
             if ((netplay->flags & NETPLAY_FLAG_IS_SERVER))
-               RARCH_LOG("INP  %X %X\n", ptr->real_input_state[0], ptr->self_state[0]);
+               netplay_log(NETPLAY_LOG_INFO, "INP  %X %X\n", ptr->real_input_state[0], ptr->self_state[0]);
             else
-               RARCH_LOG("INP  %X %X\n", ptr->self_state[0], ptr->real_input_state[0]);
+               netplay_log(NETPLAY_LOG_INFO, "INP  %X %X\n", ptr->self_state[0], ptr->real_input_state[0]);
 
             ptr              = &netplay->buffer[netplay->replay_ptr];
             serial_info.data = ptr->state;
             memset(serial_info.data, 0, serial_info.size);
             netplay->core->serialize(serial_info.data, serial_info.size);
 
-            RARCH_LOG("POST %u: %X\n", netplay->replay_frame_count-1, netplay->state_size ? netplay_delta_frame_crc(netplay, ptr) : 0);
+            netplay_log(NETPLAY_LOG_INFO, "POST %u: %X\n", netplay->replay_frame_count-1, netplay->state_size ? netplay_delta_frame_crc(netplay, ptr) : 0);
          }
 #endif
 
@@ -4964,7 +4994,7 @@ static void print_state(netplay_t *netplay)
    }
    msg[sizeof(msg)-1] = '\0';
 
-   RARCH_LOG("[Netplay] %s\n", msg);
+   netplay_log(NETPLAY_LOG_INFO, "[Netplay] %s\n", msg);
 
 #undef APPEND
 #undef M
@@ -5049,7 +5079,7 @@ static void netplay_hangup(netplay_t *netplay,
       networking_driver_st.core_netpacket_interface->disconnected
             ((uint16_t)(connection - netplay->connections + 1));
 
-   RARCH_LOG("[Netplay] %s\n", _msg);
+   netplay_log(NETPLAY_LOG_INFO, "[Netplay] %s\n", _msg);
    /* This notification is really only important to the server if the client was playing.
     * Let it be optional if server and the client wasn't playing. */
    if (!(netplay->flags & NETPLAY_FLAG_IS_SERVER) || was_playing ||
@@ -5203,7 +5233,7 @@ static bool send_input_frame(netplay_t *netplay, struct delta_frame *dframe,
    buffer[1] = htonl((uint32_t)((bufused - 2) * sizeof(uint32_t)));
 
 #ifdef DEBUG_NETPLAY_STEPS
-   RARCH_LOG("[Netplay] Sending input for client %u\n", (unsigned) client_num);
+   netplay_log(NETPLAY_LOG_INFO, "[Netplay] Sending input for client %u\n", (unsigned) client_num);
    print_state(netplay);
 #endif
 
@@ -5542,7 +5572,7 @@ static void netplay_announce_play_spectate(netplay_t *netplay,
       netplay_cmd_request_savestate(netplay);
 #endif
 
-   RARCH_LOG("[Netplay] %s\n", _msg);
+   netplay_log(NETPLAY_LOG_INFO, "[Netplay] %s\n", _msg);
    runloop_msg_queue_push(_msg, strlen(_msg), 1, 180, false, NULL,
       MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_INFO);
 }
@@ -5669,7 +5699,7 @@ static void netplay_handle_play_spectate(netplay_t *netplay,
                      {
                         const char *_msg = msg_hash_to_str(
                            MSG_NETPLAY_CANNOT_PLAY_NOT_AVAILABLE);
-                        RARCH_LOG("[Netplay] %s\n", _msg);
+                        netplay_log(NETPLAY_LOG_INFO, "[Netplay] %s\n", _msg);
                         runloop_msg_queue_push(_msg, strlen(_msg), 1, 180, false, NULL,
                            MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_INFO);
                      }
@@ -5734,7 +5764,7 @@ static void netplay_handle_play_spectate(netplay_t *netplay,
                      {
                         const char *_msg = msg_hash_to_str(
                            MSG_NETPLAY_CANNOT_PLAY_NO_SLOTS);
-                        RARCH_LOG("[Netplay] %s\n", _msg);
+                        netplay_log(NETPLAY_LOG_INFO, "[Netplay] %s\n", _msg);
                         runloop_msg_queue_push(_msg, strlen(_msg), 1, 180, false, NULL,
                            MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_INFO);
                      }
@@ -5965,7 +5995,7 @@ static void netplay_show_chat(netplay_t *netplay, const char *nick, const char *
 #pragma GCC diagnostic pop
 #endif
 
-   RARCH_LOG("[Netplay] %s\n", formatted_chat);
+   netplay_log(NETPLAY_LOG_INFO, "[Netplay] %s\n", formatted_chat);
 
 #ifdef HAVE_GFX_WIDGETS
    if (gfx_widgets_ready())
@@ -6208,7 +6238,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
    }
 
 #ifdef DEBUG_NETPLAY_STEPS
-   RARCH_LOG("[Netplay] Received netplay command %X (%u) from %u\n", cmd, cmd_size,
+   netplay_log(NETPLAY_LOG_INFO, "[Netplay] Received netplay command %X (%u) from %u\n", cmd, cmd_size,
          (unsigned) (connection - netplay->connections));
 #endif
 
@@ -6230,7 +6260,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
 
             if (cmd_size < 2*sizeof(uint32_t))
             {
-               RARCH_ERR("[Netplay] NETPLAY_CMD_INPUT too short, no frame/client number.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] NETPLAY_CMD_INPUT too short, no frame/client number.\n");
                return netplay_cmd_nak(netplay, connection);
             }
 
@@ -6248,7 +6278,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
                if (   connection->mode != NETPLAY_CONNECTION_PLAYING
                    && connection->mode != NETPLAY_CONNECTION_SLAVE)
                {
-                  RARCH_ERR("[Netplay] Netplay input from non-participating player.\n");
+                  netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Netplay input from non-participating player.\n");
                   return netplay_cmd_nak(netplay, connection);
                }
                client_num = (uint32_t)(connection - netplay->connections + 1);
@@ -6256,13 +6286,13 @@ static bool netplay_get_cmd(netplay_t *netplay,
 
             if (client_num >= MAX_CLIENTS)
             {
-               RARCH_ERR("[Netplay] NETPLAY_CMD_INPUT received data for an unsupported client.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] NETPLAY_CMD_INPUT received data for an unsupported client.\n");
                return netplay_cmd_nak(netplay, connection);
             }
 
             if (!(netplay->connected_players & (1U << client_num)))
             {
-               RARCH_ERR("[Netplay] Invalid NETPLAY_CMD_INPUT player number.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Invalid NETPLAY_CMD_INPUT player number.\n");
                return netplay_cmd_nak(netplay, connection);
             }
 
@@ -6272,7 +6302,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
 
             if (cmd_size != (2+input_size) * sizeof(uint32_t))
             {
-               RARCH_ERR("[Netplay] NETPLAY_CMD_INPUT received an unexpected payload size.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] NETPLAY_CMD_INPUT received an unexpected payload size.\n");
                return netplay_cmd_nak(netplay, connection);
             }
 
@@ -6293,7 +6323,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
                else if (frame_num > netplay->read_frame_count[client_num])
                {
                   /* Out of order = out of luck */
-                  RARCH_ERR("[Netplay] Netplay input out of order.\n");
+                  netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Netplay input out of order.\n");
                   return netplay_cmd_nak(netplay, connection);
                }
             }
@@ -6355,7 +6385,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
             }
 
 #ifdef DEBUG_NETPLAY_STEPS
-            RARCH_LOG("[Netplay] Received input from %u\n", client_num);
+            netplay_log(NETPLAY_LOG_INFO, "[Netplay] Received input from %u\n", client_num);
             print_state(netplay);
 #endif
             break;
@@ -6368,13 +6398,13 @@ static bool netplay_get_cmd(netplay_t *netplay,
 
             if ((netplay->flags & NETPLAY_FLAG_IS_SERVER))
             {
-               RARCH_ERR("[Netplay] NETPLAY_CMD_NOINPUT from a client.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] NETPLAY_CMD_NOINPUT from a client.\n");
                return netplay_cmd_nak(netplay, connection);
             }
 
             if (cmd_size != sizeof(frame))
             {
-               RARCH_ERR("[Netplay] NETPLAY_CMD_NOINPUT received"
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] NETPLAY_CMD_NOINPUT received"
                      " an unexpected payload size.\n");
                return netplay_cmd_nak(netplay, connection);
             }
@@ -6390,14 +6420,14 @@ static bool netplay_get_cmd(netplay_t *netplay,
 
             if (frame != netplay->server_frame_count)
             {
-               RARCH_ERR("[Netplay] NETPLAY_CMD_NOINPUT for invalid frame.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] NETPLAY_CMD_NOINPUT for invalid frame.\n");
                return netplay_cmd_nak(netplay, connection);
             }
 
             netplay->server_ptr = NEXT_PTR(netplay->server_ptr);
             netplay->server_frame_count++;
 #ifdef DEBUG_NETPLAY_STEPS
-            RARCH_LOG("[Netplay] Received server noinput\n");
+            netplay_log(NETPLAY_LOG_INFO, "[Netplay] Received server noinput\n");
             print_state(netplay);
 #endif
             break;
@@ -6410,13 +6440,13 @@ static bool netplay_get_cmd(netplay_t *netplay,
 
          if (!(netplay->flags & NETPLAY_FLAG_IS_SERVER))
          {
-            RARCH_ERR("[Netplay] NETPLAY_CMD_SPECTATE from a server.\n");
+            netplay_log(NETPLAY_LOG_ERROR, "[Netplay] NETPLAY_CMD_SPECTATE from a server.\n");
             return netplay_cmd_nak(netplay, connection);
          }
 
          if (cmd_size)
          {
-            RARCH_ERR("[Netplay] Unexpected payload in NETPLAY_CMD_SPECTATE.\n");
+            netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Unexpected payload in NETPLAY_CMD_SPECTATE.\n");
             return netplay_cmd_nak(netplay, connection);
          }
 
@@ -6424,7 +6454,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
                connection->mode != NETPLAY_CONNECTION_SLAVE)
          {
             /* They were confused */
-            RARCH_ERR("[Netplay] NETPLAY_CMD_SPECTATE from client not currently playing.\n");
+            netplay_log(NETPLAY_LOG_ERROR, "[Netplay] NETPLAY_CMD_SPECTATE from client not currently playing.\n");
             return netplay_cmd_nak(netplay, connection);
          }
 
@@ -6453,13 +6483,13 @@ static bool netplay_get_cmd(netplay_t *netplay,
 
          if (!(netplay->flags & NETPLAY_FLAG_IS_SERVER))
          {
-            RARCH_ERR("[Netplay] NETPLAY_CMD_PLAY from a server.\n");
+            netplay_log(NETPLAY_LOG_ERROR, "[Netplay] NETPLAY_CMD_PLAY from a server.\n");
             return netplay_cmd_nak(netplay, connection);
          }
 
          if (cmd_size != sizeof(payload))
          {
-            RARCH_ERR("[Netplay] Incorrect NETPLAY_CMD_PLAY payload size.\n");
+            netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Incorrect NETPLAY_CMD_PLAY payload size.\n");
             return netplay_cmd_nak(netplay, connection);
          }
 
@@ -6467,7 +6497,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
                || connection->mode == NETPLAY_CONNECTION_SLAVE)
          {
             /* They were confused */
-            RARCH_ERR("[Netplay] NETPLAY_CMD_PLAY from client already playing.\n");
+            netplay_log(NETPLAY_LOG_ERROR, "[Netplay] NETPLAY_CMD_PLAY from client already playing.\n");
             return netplay_cmd_nak(netplay, connection);
          }
 
@@ -6523,13 +6553,13 @@ static bool netplay_get_cmd(netplay_t *netplay,
 
          if ((netplay->flags & NETPLAY_FLAG_IS_SERVER))
          {
-            RARCH_ERR("[Netplay] NETPLAY_CMD_MODE from client.\n");
+            netplay_log(NETPLAY_LOG_ERROR, "[Netplay] NETPLAY_CMD_MODE from client.\n");
             return netplay_cmd_nak(netplay, connection);
          }
 
          if (cmd_size != sizeof(payload))
          {
-            RARCH_ERR("[Netplay] Invalid payload size for NETPLAY_CMD_MODE.\n");
+            netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Invalid payload size for NETPLAY_CMD_MODE.\n");
             return netplay_cmd_nak(netplay, connection);
          }
 
@@ -6542,14 +6572,14 @@ static bool netplay_get_cmd(netplay_t *netplay,
 
          if (client_num >= MAX_CLIENTS)
          {
-            RARCH_ERR("[Netplay] Received NETPLAY_CMD_MODE for a higher player number than we support.\n");
+            netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Received NETPLAY_CMD_MODE for a higher player number than we support.\n");
             return netplay_cmd_nak(netplay, connection);
          }
 
          if ((mode & NETPLAY_CMD_MODE_BIT_YOU)
                && client_num != netplay->self_client_num)
          {
-            RARCH_ERR("[Netplay] Received NETPLAY_CMD_MODE for an unexpected client number.\n");
+            netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Received NETPLAY_CMD_MODE for an unexpected client number.\n");
             return netplay_cmd_nak(netplay, connection);
          }
 
@@ -6573,14 +6603,14 @@ static bool netplay_get_cmd(netplay_t *netplay,
                if (frame != netplay->server_frame_count
                      && netplay->modus != NETPLAY_MODUS_CORE_PACKET_INTERFACE)
                {
-                  RARCH_ERR("[Netplay] Received mode change out of order.\n");
+                  netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Received mode change out of order.\n");
                   return netplay_cmd_nak(netplay, connection);
                }
 
                /* Hooray, I get to play now! */
                if (netplay->self_mode == NETPLAY_CONNECTION_PLAYING)
                {
-                  RARCH_ERR("[Netplay] Received player mode change even though I'm already a player.\n");
+                  netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Received player mode change even though I'm already a player.\n");
                   return netplay_cmd_nak(netplay, connection);
                }
 
@@ -6646,7 +6676,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
                            /* Make sure it's ready */
                            if (!netplay_delta_frame_ready(netplay, dframe, frame_count))
                            {
-                              RARCH_ERR("[Netplay] Received mode change but delta frame isn't ready!\n");
+                              netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Received mode change but delta frame isn't ready!\n");
                               return netplay_cmd_nak(netplay, connection);
                            }
                         }
@@ -6665,7 +6695,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
                   connection->ping, client_num);
 
 #ifdef DEBUG_NETPLAY_STEPS
-               RARCH_LOG("[Netplay] Received mode change self->%X\n", devices);
+               netplay_log(NETPLAY_LOG_INFO, "[Netplay] Received mode change self->%X\n", devices);
                print_state(netplay);
 #endif
             }
@@ -6677,12 +6707,12 @@ static bool netplay_get_cmd(netplay_t *netplay,
                /* I'm no longer playing, but I should already know this */
                if (netplay->self_mode != NETPLAY_CONNECTION_SPECTATING)
                {
-                  RARCH_ERR("[Netplay] Received mode change to spectator unprompted.\n");
+                  netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Received mode change to spectator unprompted.\n");
                   return netplay_cmd_nak(netplay, connection);
                }
 
 #ifdef DEBUG_NETPLAY_STEPS
-               RARCH_LOG("[Netplay] Received mode change self->spectating\n");
+               netplay_log(NETPLAY_LOG_INFO, "[Netplay] Received mode change self->spectating\n");
                print_state(netplay);
 #endif
             }
@@ -6696,7 +6726,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
                if (     frame != netplay->server_frame_count
                      && netplay->modus != NETPLAY_MODUS_CORE_PACKET_INTERFACE)
                {
-                  RARCH_ERR("[Netplay] Received mode change out of order.\n");
+                  netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Received mode change out of order.\n");
                   return netplay_cmd_nak(netplay, connection);
                }
 
@@ -6713,7 +6743,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
                netplay_announce_play_spectate(netplay, nick, NETPLAY_CONNECTION_PLAYING, devices, -1, client_num);
 
 #ifdef DEBUG_NETPLAY_STEPS
-               RARCH_LOG("[Netplay] Received mode change %u->%u\n", client_num, devices);
+               netplay_log(NETPLAY_LOG_INFO, "[Netplay] Received mode change %u->%u\n", client_num, devices);
                print_state(netplay);
 #endif
             }
@@ -6728,7 +6758,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
                netplay_announce_play_spectate(netplay, nick, NETPLAY_CONNECTION_SPECTATING, 0, -1, client_num);
 
 #ifdef DEBUG_NETPLAY_STEPS
-               RARCH_LOG("[Netplay] Received mode change %u->spectator\n", client_num);
+               netplay_log(NETPLAY_LOG_INFO, "[Netplay] Received mode change %u->spectator\n", client_num);
                print_state(netplay);
 #endif
             }
@@ -6745,13 +6775,13 @@ static bool netplay_get_cmd(netplay_t *netplay,
 
             if ((netplay->flags & NETPLAY_FLAG_IS_SERVER))
             {
-               RARCH_ERR("[Netplay] NETPLAY_CMD_MODE_REFUSED from client.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] NETPLAY_CMD_MODE_REFUSED from client.\n");
                return netplay_cmd_nak(netplay, connection);
             }
 
             if (cmd_size != sizeof(reason))
             {
-               RARCH_ERR("[Netplay] Received invalid payload size for NETPLAY_CMD_MODE_REFUSED.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Received invalid payload size for NETPLAY_CMD_MODE_REFUSED.\n");
                return netplay_cmd_nak(netplay, connection);
             }
 
@@ -6774,7 +6804,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
                   _msg = msg_hash_to_str(MSG_NETPLAY_CANNOT_PLAY);
             }
 
-            RARCH_LOG("[Netplay] %s\n", _msg);
+            netplay_log(NETPLAY_LOG_INFO, "[Netplay] %s\n", _msg);
             runloop_msg_queue_push(_msg, strlen(_msg), 1, 180, false, NULL,
                MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_INFO);
          }
@@ -6796,7 +6826,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
 
             if (cmd_size != sizeof(buffer))
             {
-               RARCH_ERR("[Netplay] NETPLAY_CMD_CRC received unexpected payload size.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] NETPLAY_CMD_CRC received unexpected payload size.\n");
                return netplay_cmd_nak(netplay, connection);
             }
 
@@ -6858,13 +6888,13 @@ static bool netplay_get_cmd(netplay_t *netplay,
 
             if ((netplay->flags & NETPLAY_FLAG_IS_SERVER))
             {
-               RARCH_ERR("[Netplay] NETPLAY_CMD_LOAD_SAVESTATE from client.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] NETPLAY_CMD_LOAD_SAVESTATE from client.\n");
                return netplay_cmd_nak(netplay, connection);
             }
 
             if (cmd_size < sizeof(frame) + sizeof(state_size))
             {
-               RARCH_ERR("[Netplay] Received invalid payload size for NETPLAY_CMD_LOAD_SAVESTATE.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Received invalid payload size for NETPLAY_CMD_LOAD_SAVESTATE.\n");
                return netplay_cmd_nak(netplay, connection);
             }
 
@@ -6872,7 +6902,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
             if (connection->mode != NETPLAY_CONNECTION_PLAYING &&
                   connection->mode != NETPLAY_CONNECTION_SLAVE)
             {
-               RARCH_ERR("[Netplay] Netplay state load from a spectator.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Netplay state load from a spectator.\n");
                return netplay_cmd_nak(netplay, connection);
             }
 
@@ -6938,7 +6968,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
 
                if (!found)
                {
-                  RARCH_ERR("[Netplay] Netplay state load out of order!\n");
+                  netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Netplay state load out of order!\n");
                   return netplay_cmd_nak(netplay, connection);
                }
             }
@@ -6969,7 +6999,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
                      || need > ((size_t)1 << 30)
                      || !(zbuffer = (uint8_t*)realloc(netplay->zbuffer, need)))
                {
-                  RARCH_ERR("[Netplay] Netplay state load with an unexpected save state size.\n");
+                  netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Netplay state load with an unexpected save state size.\n");
                   return netplay_cmd_nak(netplay, connection);
                }
                netplay->zbuffer      = zbuffer;
@@ -7014,7 +7044,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
                   || zerr != TRANS_STREAM_ERROR_NONE
                   || wn != state_size)
             {
-               RARCH_ERR("[Netplay] Failed to decompress peer save state.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Failed to decompress peer save state.\n");
                return netplay_cmd_nak(netplay, connection);
             }
 
@@ -7033,7 +7063,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
             {
                if (state_size != netplay->coremem_size)
                {
-                  RARCH_ERR("[Netplay] Netplay state load with an unexpected save state size.\n");
+                  netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Netplay state load with an unexpected save state size.\n");
                   return netplay_cmd_nak(netplay, connection);
                }
 
@@ -7046,7 +7076,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
                   const char* msg = msg_hash_to_str(MSG_CHEEVOS_HARDCORE_MODE_REQUIRES_NEWER_HOST);
                   runloop_msg_queue_push(msg, strlen(msg), 0, 180, true, NULL,
                      MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_INFO);
-                  RARCH_WARN("[Netplay] Server did not send achievement information.\n", msg);
+                  netplay_log(NETPLAY_LOG_WARN, "[Netplay] Server did not send achievement information.\n", msg);
 
                   rcheevos_pause_hardcore();
                }
@@ -7097,7 +7127,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
             netplay->crc_load_frame                = load_frame_count;
             netplay->other_ptr                     = load_ptr;
             netplay->other_frame_count             = load_frame_count;
-            RARCH_LOG("[Netplay] Loaded the host's state at frame %u.\n",
+            netplay_log(NETPLAY_LOG_INFO, "[Netplay] Loaded the host's state at frame %u.\n",
                   load_frame_count);
 
             break;
@@ -7113,13 +7143,13 @@ static bool netplay_get_cmd(netplay_t *netplay,
 
             if ((netplay->flags & NETPLAY_FLAG_IS_SERVER))
             {
-               RARCH_ERR("[Netplay] NETPLAY_CMD_RESET from client.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] NETPLAY_CMD_RESET from client.\n");
                return netplay_cmd_nak(netplay, connection);
             }
 
             if (cmd_size != sizeof(frame))
             {
-               RARCH_ERR("[Netplay] Received invalid payload size for NETPLAY_CMD_RESET.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Received invalid payload size for NETPLAY_CMD_RESET.\n");
                return netplay_cmd_nak(netplay, connection);
             }
 
@@ -7127,7 +7157,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
             if (connection->mode != NETPLAY_CONNECTION_PLAYING &&
                   connection->mode != NETPLAY_CONNECTION_SLAVE)
             {
-               RARCH_ERR("[Netplay] Netplay core reset from a spectator.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Netplay core reset from a spectator.\n");
                return netplay_cmd_nak(netplay, connection);
             }
 
@@ -7155,7 +7185,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
 
             if (frame != reset_frame_count)
             {
-               RARCH_ERR("[Netplay] Netplay core reset out of order!\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Netplay core reset out of order!\n");
                return netplay_cmd_nak(netplay, connection);
             }
 
@@ -7215,7 +7245,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
             /* Read in the paused nick */
             if (cmd_size != sizeof(nick))
             {
-               RARCH_ERR("[Netplay] NETPLAY_CMD_PAUSE received invalid payload size.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] NETPLAY_CMD_PAUSE received invalid payload size.\n");
                return netplay_cmd_nak(netplay, connection);
             }
 
@@ -7232,7 +7262,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
                   refuse to globally pause. */
                if (!(netplay->flags & NETPLAY_FLAG_ALLOW_PAUSING))
                {
-                  RARCH_ERR("[Netplay] Client pausing with allow pausing disabled.\n");
+                  netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Client pausing with allow pausing disabled.\n");
                   return netplay_cmd_nak(netplay, connection);
                }
 
@@ -7256,7 +7286,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
             connection->flags     |= NETPLAY_CONN_FLAG_PAUSED;
             netplay->flags |= NETPLAY_FLAG_REMOTE_PAUSED;
 
-            RARCH_LOG("[Netplay] %s\n", msg);
+            netplay_log(NETPLAY_LOG_INFO, "[Netplay] %s\n", msg);
             runloop_msg_queue_push(msg, _len, 1, 180, false, NULL,
                MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_INFO);
             break;
@@ -7275,13 +7305,13 @@ static bool netplay_get_cmd(netplay_t *netplay,
             if ((netplay->flags & NETPLAY_FLAG_IS_SERVER))
             {
                /* Only servers can request a stall! */
-               RARCH_ERR("[Netplay] Netplay client requested a stall?\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Netplay client requested a stall?\n");
                return netplay_cmd_nak(netplay, connection);
             }
 
             if (cmd_size != sizeof(frames))
             {
-               RARCH_ERR("[Netplay] NETPLAY_CMD_STALL with incorrect payload size.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] NETPLAY_CMD_STALL with incorrect payload size.\n");
                return netplay_cmd_nak(netplay, connection);
             }
 
@@ -7311,12 +7341,12 @@ static bool netplay_get_cmd(netplay_t *netplay,
 
             if (!networking_driver_st.core_netpacket_interface)
             {
-               RARCH_ERR("[Netplay] NETPLAY_CMD_NETPACKET while core netpacket interface is not set.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] NETPLAY_CMD_NETPACKET while core netpacket interface is not set.\n");
                return netplay_cmd_nak(netplay, connection);
             }
             if (cmd_size > netplay->zbuffer_size)
             {
-               RARCH_ERR("[Netplay] Received netpacket of unexpected size.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Received netpacket of unexpected size.\n");
                return netplay_cmd_nak(netplay, connection);
             }
 
@@ -7335,7 +7365,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
                   && connection->mode != NETPLAY_CONNECTION_PLAYING)
             {
                /* debug level: a spectator core may send every frame */
-               RARCH_DBG("[Netplay] Dropped a netpacket from a non-playing client.\n");
+               netplay_log(NETPLAY_LOG_DEBUG, "[Netplay] Dropped a netpacket from a non-playing client.\n");
                break;
             }
 
@@ -7390,7 +7420,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
                   without the nickname portion. */
                if (!cmd_size || cmd_size >= sizeof(message))
                {
-                  RARCH_ERR("[Netplay] NETPLAY_CMD_PLAYER_CHAT with incorrect payload size.\n");
+                  netplay_log(NETPLAY_LOG_ERROR, "[Netplay] NETPLAY_CMD_PLAYER_CHAT with incorrect payload size.\n");
                   return netplay_cmd_nak(netplay, connection);
                }
 
@@ -7403,7 +7433,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
                if (     cmd_size <= sizeof(nickname)
                      || cmd_size >= sizeof(nickname) + sizeof(message))
                {
-                  RARCH_ERR("[Netplay] NETPLAY_CMD_PLAYER_CHAT with incorrect payload size.\n");
+                  netplay_log(NETPLAY_LOG_ERROR, "[Netplay] NETPLAY_CMD_PLAYER_CHAT with incorrect payload size.\n");
                   return netplay_cmd_nak(netplay, connection);
                }
 
@@ -7419,7 +7449,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
 
             if (!netplay_handle_chat(netplay, connection, nickname, message))
             {
-               RARCH_ERR("[Netplay] NETPLAY_CMD_PLAYER_CHAT with invalid message or from an invalid peer.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] NETPLAY_CMD_PLAYER_CHAT with invalid message or from an invalid peer.\n");
                return netplay_cmd_nak(netplay, connection);
             }
          }
@@ -7453,13 +7483,13 @@ static bool netplay_get_cmd(netplay_t *netplay,
 
             if ((netplay->flags & NETPLAY_FLAG_IS_SERVER))
             {
-               RARCH_ERR("[Netplay] NETPLAY_CMD_SETTING_ALLOW_PAUSING from client.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] NETPLAY_CMD_SETTING_ALLOW_PAUSING from client.\n");
                return netplay_cmd_nak(netplay, connection);
             }
 
             if (cmd_size != sizeof(allow_pausing))
             {
-               RARCH_ERR("[Netplay] NETPLAY_CMD_SETTING_ALLOW_PAUSING with incorrect payload size.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] NETPLAY_CMD_SETTING_ALLOW_PAUSING with incorrect payload size.\n");
                return netplay_cmd_nak(netplay, connection);
             }
 
@@ -7469,7 +7499,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
 
             if (allow_pausing != 0 && allow_pausing != 1)
             {
-               RARCH_ERR("[Netplay] NETPLAY_CMD_SETTING_ALLOW_PAUSING with incorrect setting.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] NETPLAY_CMD_SETTING_ALLOW_PAUSING with incorrect setting.\n");
                return netplay_cmd_nak(netplay, connection);
             }
 
@@ -7486,13 +7516,13 @@ static bool netplay_get_cmd(netplay_t *netplay,
 
             if ((netplay->flags & NETPLAY_FLAG_IS_SERVER))
             {
-               RARCH_ERR("[Netplay] NETPLAY_CMD_SETTING_INPUT_LATENCY_FRAMES from client.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] NETPLAY_CMD_SETTING_INPUT_LATENCY_FRAMES from client.\n");
                return netplay_cmd_nak(netplay, connection);
             }
 
             if (cmd_size != sizeof(frames))
             {
-               RARCH_ERR("[Netplay] NETPLAY_CMD_SETTING_INPUT_LATENCY_FRAMES with incorrect payload size.\n");
+               netplay_log(NETPLAY_LOG_ERROR, "[Netplay] NETPLAY_CMD_SETTING_INPUT_LATENCY_FRAMES with incorrect payload size.\n");
                return netplay_cmd_nak(netplay, connection);
             }
 
@@ -7514,7 +7544,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
                cmd_size -= recvd;
             }
 
-            RARCH_WARN("[Netplay] %s\n",
+            netplay_log(NETPLAY_LOG_WARN, "[Netplay] %s\n",
                msg_hash_to_str(MSG_UNKNOWN_NETPLAY_COMMAND_RECEIVED));
          }
          break;
@@ -7821,7 +7851,7 @@ static int init_tcp_connection(netplay_t *netplay, const struct addrinfo *addr,
 
          if (setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY,
                (const char*)&on, sizeof(on)) < 0)
-            RARCH_WARN("[Netplay] Failed to listen on both IPv6 and IPv4.\n");
+            netplay_log(NETPLAY_LOG_WARN, "[Netplay] Failed to listen on both IPv6 and IPv4.\n");
       }
 #endif
 
@@ -7848,7 +7878,7 @@ static int init_tcp_connection(netplay_t *netplay, const struct addrinfo *addr,
    socket_close(fd);
 
    if (_msg)
-      RARCH_ERR("[Netplay] %s\n", _msg);
+      netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
 
    return -1;
 }
@@ -7898,13 +7928,13 @@ try_ipv4:
          if (getaddrinfo_retro(server, port_buf, &hints, &addr))
 #endif
          {
-            RARCH_ERR("[Netplay] Failed to set a hosting address.\n");
+            netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Failed to set a hosting address.\n");
             return false;
          }
       }
       else
       {
-         RARCH_ERR("[Netplay] Failed to resolve host: %s\n",
+         netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Failed to resolve host: %s\n",
             is_mitm ? mitm : server);
          return false;
       }
@@ -7951,7 +7981,7 @@ try_ipv4:
       if (!server && !is_mitm && hints.ai_family == AF_INET6)
          goto try_ipv4;
 #endif
-      RARCH_ERR("[Netplay] Failed to set up netplay sockets.\n");
+      netplay_log(NETPLAY_LOG_ERROR, "[Netplay] Failed to set up netplay sockets.\n");
       return false;
    }
 
@@ -8412,7 +8442,7 @@ static netplay_t *netplay_new(const char *server, const char *mitm,
             case RETRO_DEVICE_NONE:
                break;
             default:
-               RARCH_WARN("[Netplay] Netplay does not support input device %u.\n",
+               netplay_log(NETPLAY_LOG_WARN, "[Netplay] Netplay does not support input device %u.\n",
                   i + 1);
                break;
          }
@@ -9585,7 +9615,7 @@ bool netplay_bsv_movie_init(bsv_movie_t *movie)
                            | NETPLAY_FLAG_FORCE_SEND_SAVESTATE))
        || !netplay->state_size)
    {
-      RARCH_WARN("[Replay] Wait for netplay synchronization before recording.\n");
+      netplay_log(NETPLAY_LOG_WARN, "[Replay] Wait for netplay synchronization before recording.\n");
       return false;
    }
    movie->netplay_flags = BSV_NETPLAY_FLAG_ACTIVE;
