@@ -733,8 +733,8 @@ struct netplay_settings
  * The strings stay valid until the next call. */
 const struct netplay_settings *netplay_settings(void);
 
-/* The engine reaches the frontend two ways. The functions declared above
- * and netplay_set_catchup() are services each frontend defines once. The
+/* The engine reaches the frontend two ways. The functions declared in
+ * this section are services each frontend defines once. The
  * table below holds operations on the loaded core, called on the
  * emulation thread; its state callbacks use the core's rollback savestate
  * context. */
@@ -765,6 +765,10 @@ void netplay_show_chat(netplay_t *netplay, const char *nick,
 
 /* Run the frontend as fast as it can while the engine catches up */
 void netplay_set_catchup(bool enabled);
+
+/* The server wants a password. Collect one, now or later, and pass it to
+ * netplay_send_password(); false ends the handshake. */
+bool netplay_request_password(netplay_t *netplay);
 
 struct netplay
 {
@@ -1116,6 +1120,7 @@ void netplay_mdns_finish_discovery(net_driver_state_t *net_st);
 void netplay_mdns_suspend(void);
 
 /* Engine functions netplay_retroarch.c calls */
+void netplay_send_password(netplay_t *netplay, const char *line);
 void netplay_relay_chat(netplay_t *netplay, const char *nick,
    const char *msg);
 bool netplay_should_skip(netplay_t *netplay);

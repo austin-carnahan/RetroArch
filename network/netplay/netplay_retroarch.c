@@ -2285,6 +2285,42 @@ static void netplay_retroarch_host_services(netplay_t *netplay)
    }
 }
 
+#ifdef HAVE_MENU
+static void netplay_retroarch_password_entered(void *userdata,
+      const char *line)
+{
+   netplay_t *netplay = networking_driver_st.data;
+
+   if (!netplay)
+      return;
+
+   netplay_send_password(netplay, line);
+
+   menu_input_dialog_end();
+   retroarch_menu_running_finished(false);
+}
+#endif
+
+/* The server wants a password: ask for it in the menu.  Without a menu
+ * the handshake goes on without one. */
+bool netplay_request_password(netplay_t *netplay)
+{
+#ifdef HAVE_MENU
+   menu_input_ctx_line_t line = {0};
+   (void)netplay;
+   retroarch_menu_running();
+   line.label         = msg_hash_to_str(MSG_NETPLAY_ENTER_PASSWORD);
+   line.label_setting = "no_setting";
+   line.text_type     = MENU_INPUT_DIALOG_KB_TYPE_PASSWORD;
+   line.cb            = netplay_retroarch_password_entered;
+   if (!menu_input_dialog_start(&line))
+      return false;
+#else
+   (void)netplay;
+#endif
+   return true;
+}
+
 /**
  * netplay_driver_ctl
  *
