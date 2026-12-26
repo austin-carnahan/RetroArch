@@ -22,6 +22,10 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <stdint.h>  /* uintptr_t, for the query generation token */
+#ifdef NETPLAY_STANDALONE
+#include <stdarg.h>
+#include "netplay_standalone.h"
+#endif
 #include <sys/types.h>
 #include <file/archive_file.h>
 #include <streams/interface_stream.h>
@@ -231,6 +235,9 @@ const mitm_server_t netplay_mitm_server_list[NETPLAY_MITM_SERVERS] = {
  * descriptor can be reached. */
 static net_driver_state_t networking_driver_st;
 
+#ifdef NETPLAY_STANDALONE
+#include "netplay_standalone.inc"
+#else
 static bool netplay_retroarch_run_frame(void);
 static bool netplay_retroarch_serialize(void *data, size_t size);
 static bool netplay_retroarch_unserialize(const void *data, size_t size);
@@ -273,6 +280,22 @@ static bool netplay_retroarch_unserialize(const void *data, size_t size)
    return core_unserialize_special(&info);
 }
 
+#define netplay_runtime_memory core_get_memory
+#define netplay_runtime_set_device core_set_controller_port_device
+#define netplay_runtime_reset core_reset
+
+static const struct retro_system_info *netplay_runtime_system(void)
+{
+   return &runloop_state_get_ptr()->system.info;
+}
+
+static void netplay_runtime_set_catchup(bool enabled)
+{
+   input_driver_set_nonblocking(enabled);
+   driver_set_nonblock_state();
+}
+#endif
+
 net_driver_state_t *networking_state_get_ptr(void)
 {
    return &networking_driver_st;
@@ -290,7 +313,7 @@ static bool netplay_init_socket_buffers(netplay_t *netplay);
 #define NETPLAYSTATE_CHEEVOS_BLOCK "ACHV"
 #define NETPLAYSTATE_END_BLOCK "END "
 
-#ifdef HAVE_NETWORKING
+#if defined(HAVE_NETWORKING) && !defined(NETPLAY_STANDALONE)
 /* The content fingerprint netplay advertises, compares and searches by.
  *
  * Netplay is the only thing in the frontend that wants this, so it is
@@ -1491,7 +1514,7 @@ static bool netplay_handshake_info(netplay_t *netplay,
       struct netplay_connection *connection)
 {
    struct info_buf_s info_buf       = {{0}};
-   struct retro_system_info *system = &runloop_state_get_ptr()->system.info;
+   const struct retro_system_info *system = netplay_runtime_system();
 
    info_buf.cmd[0] = htonl(NETPLAY_CMD_INFO);
    info_buf.cmd[1] = htonl(sizeof(info_buf) - sizeof(info_buf.cmd));
@@ -1606,7 +1629,7 @@ static bool netplay_handshake_sync(netplay_t *netplay,
 #ifdef HAVE_THREADS
       autosave_lock();
 #endif
-      core_get_memory(&mem_info);
+      netplay_runtime_memory(&mem_info);
       sram_size = mem_info.size;
 #ifdef HAVE_THREADS
       autosave_unlock();
@@ -1672,7 +1695,7 @@ static bool netplay_handshake_sync(netplay_t *netplay,
 #ifdef HAVE_THREADS
       autosave_lock();
 #endif
-      core_get_memory(&mem_info);
+      netplay_runtime_memory(&mem_info);
       if (    !netplay_send(&connection->send_packet_buffer,
                connection->fd, mem_info.data, mem_info.size)
             || !netplay_send_flush(&connection->send_packet_buffer,
@@ -1875,7 +1898,7 @@ static bool netplay_handshake_pre_info(netplay_t *netplay,
    ssize_t recvd;
    uint32_t content_crc             = 0;
    int32_t  ping                    = 0;
-   struct retro_system_info *system = &runloop_state_get_ptr()->system.info;
+   const struct retro_system_info *system = netplay_runtime_system();
    settings_t *settings             = config_get_ptr();
    bool extra_notifications         = settings->bools.notification_show_netplay_extra;
 
@@ -2132,7 +2155,7 @@ static bool netplay_handshake_pre_sync(netplay_t *netplay,
 
       pad.port   = (unsigned)i;
       pad.device = NETPLAY_DEVICE_FOR_CORE(device);
-      core_set_controller_port_device(&pad);
+      netplay_runtime_set_device(&pad);
    }
 
    /* Get the share modes */
@@ -2188,7 +2211,7 @@ static bool netplay_handshake_pre_sync(netplay_t *netplay,
 #ifdef HAVE_THREADS
       autosave_lock();
 #endif
-      core_get_memory(&mem_info);
+      netplay_runtime_memory(&mem_info);
       local_sram_size = (unsigned)mem_info.size;
 #ifdef HAVE_THREADS
       autosave_unlock();
@@ -2233,7 +2256,7 @@ static bool netplay_handshake_pre_sync(netplay_t *netplay,
 #ifdef HAVE_THREADS
       autosave_lock();
 #endif
-      core_get_memory(&mem_info);
+      netplay_runtime_memory(&mem_info);
       memcpy(mem_info.data, sram_buf, local_sram_size);
 #ifdef HAVE_THREADS
       autosave_unlock();
@@ -2797,13 +2820,17 @@ static bool netplay_lockstep_fit_state(netplay_t *netplay)
  * exposes no RETRO_MEMORY_SYSTEM_RAM. 0 when there is no map. */
 static uint32_t netplay_lockstep_mmap_crc(bool *hashed)
 {
+#ifdef NETPLAY_STANDALONE
+   const struct retro_memory_map *mmaps = netplay_runtime_memory_map();
+#else
    const rarch_memory_map_t *mmaps = &runloop_state_get_ptr()->system.mmaps;
+#endif
    unsigned i;
    uint32_t crc = 0;
    bool flagged = false;
 
    *hashed = false;
-   if (!mmaps->descriptors)
+   if (!mmaps || !mmaps->descriptors)
       return 0;
 
    for (i = 0; i < mmaps->num_descriptors; i++)
@@ -2843,7 +2870,7 @@ static bool netplay_lockstep_take_crc(netplay_t *netplay,
    mem.data = NULL;
    mem.size = 0;
 
-   if (core_get_memory(&mem) && mem.data && mem.size)
+   if (netplay_runtime_memory(&mem) && mem.data && mem.size)
    {
       crc    = encoding_crc32(0L, (const uint8_t*)mem.data, mem.size);
       hashed = true;
@@ -4634,8 +4661,7 @@ static void netplay_sync_input_post_frame(netplay_t *netplay, bool stalled)
       if ((netplay->flags & NETPLAY_FLAG_CATCH_UP))
       {
          netplay->flags &= ~NETPLAY_FLAG_CATCH_UP;
-         input_driver_set_nonblocking(false);
-         driver_set_nonblock_state();
+         netplay_runtime_set_catchup(false);
       }
       return;
    }
@@ -4643,7 +4669,7 @@ static void netplay_sync_input_post_frame(netplay_t *netplay, bool stalled)
    /* Reset if it was requested */
    if ((netplay->flags & NETPLAY_FLAG_FORCE_RESET))
    {
-      core_reset();
+      netplay_runtime_reset();
       netplay->flags &= ~NETPLAY_FLAG_FORCE_RESET;
    }
 
@@ -4859,8 +4885,7 @@ static void netplay_sync_input_post_frame(netplay_t *netplay, bool stalled)
       if (netplay->self_frame_count + 1 >= lo_frame_count)
       {
          netplay->flags &= ~NETPLAY_FLAG_CATCH_UP;
-         input_driver_set_nonblocking(false);
-         driver_set_nonblock_state();
+         netplay_runtime_set_catchup(false);
       }
 
    }
@@ -4888,8 +4913,7 @@ static void netplay_sync_input_post_frame(netplay_t *netplay, bool stalled)
                /* We're definitely falling behind! */
                netplay->flags |= NETPLAY_FLAG_CATCH_UP;
                netplay->catch_up_time        = 0;
-               input_driver_set_nonblocking(true);
-               driver_set_nonblock_state();
+               netplay_runtime_set_catchup(true);
             }
             else
             {
@@ -5688,7 +5712,7 @@ static void netplay_handle_play_spectate(netplay_t *netplay,
                      pad.port   = (unsigned)i;
                      pad.device = NETPLAY_DEVICE_FOR_CORE(
                            netplay->config_devices[i]);
-                     core_set_controller_port_device(&pad);
+                     netplay_runtime_set_device(&pad);
 
                      netplay->device_share_modes[i] = share_mode;
                   }
@@ -5750,7 +5774,7 @@ static void netplay_handle_play_spectate(netplay_t *netplay,
                   pad.port   = (unsigned)i;
                   pad.device = NETPLAY_DEVICE_FOR_CORE(
                         netplay->config_devices[i]);
-                  core_set_controller_port_device(&pad);
+                  netplay_runtime_set_device(&pad);
 
                   netplay->device_share_modes[i] = share_mode;
                }
@@ -6067,6 +6091,7 @@ static void netplay_send_chat(void *userdata, const char *line)
 }
 #endif
 
+#ifndef NETPLAY_STANDALONE
 /**
  * netplay_input_chat
  *
@@ -6095,6 +6120,8 @@ static void netplay_input_chat(netplay_t *netplay)
  *
  * Handle a received chat message
  */
+#endif
+
 static bool netplay_handle_chat(netplay_t *netplay,
       struct netplay_connection *connection,
       const char *nick, const char *msg)
@@ -7650,6 +7677,7 @@ static void netplay_handle_slaves(netplay_t *netplay)
  *
  * Announce successful NAT traversal.
  */
+#ifndef NETPLAY_STANDALONE
 static void netplay_announce_nat_traversal(netplay_t *netplay,
       uint16_t ext_port)
 {
@@ -7714,6 +7742,8 @@ static void netplay_deinit_nat_traversal(void)
    net_driver_state_t *net_st = &networking_driver_st;
    task_push_netplay_nat_close(&net_st->nat_traversal_request);
 }
+
+#endif
 
 static int init_tcp_connection(netplay_t *netplay, const struct addrinfo *addr,
       bool is_server, bool is_mitm)
@@ -8329,8 +8359,10 @@ static bool netplay_wants_lockstep(const settings_t *settings,
 {
    if (settings->bools.netplay_lockstep)
       return true;
+#ifndef NETPLAY_STANDALONE
    if (!core_info_current_supports_netplay())
       return core_info_current_supports_savestate();
+#endif
    return core->serialize_size() > NETPLAY_LOCKSTEP_STATE_SIZE;
 }
 
@@ -8371,6 +8403,7 @@ static netplay_t *netplay_new(const char *server, const char *mitm,
 
    netplay_key_init(netplay);
 
+#ifndef NETPLAY_STANDALONE
    if ((netplay->flags & NETPLAY_FLAG_IS_SERVER))
    {
       unsigned i;
@@ -8432,6 +8465,7 @@ static netplay_t *netplay_new(const char *server, const char *mitm,
          settings->uints.netplay_input_latency_frames_range;
    }
    else
+#endif
    {
       netplay->connections       =
          (struct netplay_connection*)calloc(1, sizeof(*netplay->connections));
@@ -8693,6 +8727,7 @@ static void netplay_force_future(netplay_t *netplay)
  *
  * Indicate that the core has been reset to netplay peers
  **/
+#ifndef NETPLAY_STANDALONE
 static void netplay_core_reset(netplay_t *netplay)
 {
    size_t i;
@@ -8718,6 +8753,8 @@ static void netplay_core_reset(netplay_t *netplay)
          netplay_hangup(netplay, connection);
    }
 }
+
+#endif
 
 static bool netplay_process_savestate1(netplay_t *netplay,
       retro_ctx_serialize_info_t *serial_info)
@@ -8933,6 +8970,7 @@ void netplay_load_savestate(netplay_t *netplay,
  *
  * Toggle between play mode and spectate mode
  */
+#ifndef NETPLAY_STANDALONE
 static void netplay_toggle_play_spectate(netplay_t *netplay)
 {
    switch (netplay->self_mode)
@@ -8972,6 +9010,8 @@ static void netplay_toggle_play_spectate(netplay_t *netplay)
          break;
    }
 }
+
+#endif
 
 /* ===== BEGIN netplay input decode ===== */
 /* What a core's query of a joypad, analog, mouse or lightgun reads
@@ -9614,6 +9654,7 @@ static bool netplay_should_skip(netplay_t *netplay)
       netplay->self_mode >= NETPLAY_CONNECTION_CONNECTED;
 }
 
+#ifndef NETPLAY_STANDALONE
 static size_t retrieve_client_count(netplay_t *netplay,
       unsigned *players, unsigned *spectators)
 {
@@ -9659,6 +9700,8 @@ bool init_netplay_deferred(const char *server, unsigned port, const char *mitm_s
    return true;
 }
 
+#endif
+
 /**
  * input_poll_net
  * @netplay              : pointer to netplay object
@@ -9668,7 +9711,11 @@ bool init_netplay_deferred(const char *server, unsigned port, const char *mitm_s
 void input_poll_net(netplay_t *netplay)
 {
    if (!netplay_should_skip(netplay))
+#ifdef NETPLAY_STANDALONE
+      netplay_poll(netplay, false);
+#else
       netplay_poll(netplay, input_driver_libretro_input_blocked());
+#endif
 }
 
 /* Netplay polling callbacks */
@@ -9707,6 +9754,7 @@ bool audio_float_gate_net(void)
    return netplay_should_skip(netplay) || netplay->stall;
 }
 
+#ifndef NETPLAY_STANDALONE
 static void netplay_announce_cb(retro_task_t *task, void *task_data,
       void *user_data, const char *err)
 {
@@ -9848,7 +9896,7 @@ static void netplay_announce(netplay_t *netplay)
    unsigned spectators              = 0;
    net_driver_state_t *net_st       = &networking_driver_st;
    struct netplay_room *host_room   = &net_st->host_room;
-   struct retro_system_info *system = &runloop_state_get_ptr()->system.info;
+   const struct retro_system_info *system = netplay_runtime_system();
    const struct subsystem_paths *subsystem    = path_get_subsystem_list();
    settings_t *settings             = config_get_ptr();
 
@@ -10384,6 +10432,8 @@ void netplay_mitm_query_prefetch(void)
    netplay_mitm_query_begin(handle);
 }
 
+#endif
+
 int16_t input_state_net(unsigned port, unsigned device,
       unsigned idx, unsigned id)
 {
@@ -10473,6 +10523,7 @@ static bool netplay_pre_frame(netplay_t *netplay)
       return true;
    }
 
+#ifndef NETPLAY_STANDALONE
    if ((netplay->flags & NETPLAY_FLAG_IS_SERVER))
    {
       settings_t *settings = config_get_ptr();
@@ -10498,6 +10549,7 @@ static bool netplay_pre_frame(netplay_t *netplay)
       }
    }
    else
+#endif
    {
       /* If we're disconnected, deinitialize. */
       if (!(netplay->connections[0].flags & NETPLAY_CONN_FLAG_ACTIVE))
@@ -10574,8 +10626,13 @@ void deinit_netplay(void)
 #ifdef HAVE_BSV_MOVIE
       netplay_bsv_stop(netplay, "netplay disconnected");
 #endif
+#ifdef NETPLAY_STANDALONE
+      if (netplay->flags & NETPLAY_FLAG_CATCH_UP)
+         netplay_runtime_set_catchup(false);
+#else
       if ((netplay->flags & NETPLAY_FLAG_NAT_TRAVERSAL))
          netplay_deinit_nat_traversal();
+#endif
 
       netplay_free(netplay);
 
@@ -10626,9 +10683,23 @@ void deinit_netplay(void)
    net_st->client_info       = NULL;
    net_st->client_info_count = 0;
 
+#ifndef NETPLAY_STANDALONE
    core_unset_netplay_callbacks();
+#endif
 }
 
+static bool netplay_start_client(netplay_t *netplay)
+{
+   if (!netplay_handshake_init_send(netplay, &netplay->connections[0],
+            LOW_NETPLAY_PROTOCOL_VERSION))
+      return false;
+
+   netplay->connections[0].mode = NETPLAY_CONNECTION_INIT;
+   netplay->self_mode           = NETPLAY_CONNECTION_INIT;
+   return true;
+}
+
+#ifndef NETPLAY_STANDALONE
 bool init_netplay(const char *server, unsigned port, const char *mitm_session)
 {
    netplay_t *netplay;
@@ -10797,16 +10868,8 @@ bool init_netplay(const char *server, unsigned port, const char *mitm_session)
       if (!settings->bools.netplay_start_as_spectator)
          netplay_toggle_play_spectate(netplay);
    }
-   else
-   {
-      /* Start our handshake */
-      if (!netplay_handshake_init_send(netplay, &netplay->connections[0],
-            LOW_NETPLAY_PROTOCOL_VERSION))
-         goto failure;
-
-      netplay->connections[0].mode = NETPLAY_CONNECTION_INIT;
-      netplay->self_mode           = NETPLAY_CONNECTION_INIT;
-   }
+   else if (!netplay_start_client(netplay))
+      goto failure;
 
    /* Tell a core that uses the netpacket interface that the host is ready */
    if ((netplay->flags & NETPLAY_FLAG_IS_SERVER) && net_st->core_netpacket_interface &&
@@ -11491,6 +11554,8 @@ bool netplay_decode_hostname(const char *hostname,
    return true;
 }
 
+#endif
+
 /**
  * netplay_send_cmd_netpacket
  * @netplay       : pointer to netplay object
@@ -11891,4 +11956,87 @@ const gfx_widget_t gfx_widget_netplay_ping = {
    &gfx_widget_netplay_ping_frame,
    &gfx_widget_netplay_ping_visible
 };
+#endif
+
+#ifdef NETPLAY_STANDALONE
+bool netplay_standalone_connect(const char *address, uint16_t port,
+      const char *nickname, const struct retro_system_info *core,
+      uint32_t content_crc, uint64_t serialization_quirks,
+      const struct netplay_standalone_host *host)
+{
+   struct retro_callbacks cbs = {0};
+   uint32_t quirks = 0;
+   net_driver_state_t *net_st = &networking_driver_st;
+
+   if (     net_st->data || !address || !*address || !port
+         || !core || !core->library_name || !core->library_version
+         || !host || !host->run || !host->reset
+         || !host->serialize_size || !host->serialize || !host->unserialize
+         || !host->read_input || !host->set_device
+         || (serialization_quirks & (RETRO_SERIALIZATION_QUIRK_INCOMPLETE
+                                   | RETRO_SERIALIZATION_QUIRK_SINGLE_SESSION)))
+      return false;
+
+   if (serialization_quirks & RETRO_SERIALIZATION_QUIRK_MUST_INITIALIZE)
+      quirks |= NETPLAY_QUIRK_INITIALIZATION;
+   if (serialization_quirks & RETRO_SERIALIZATION_QUIRK_ENDIAN_DEPENDENT)
+      quirks |= NETPLAY_QUIRK_ENDIAN_DEPENDENT;
+   if (serialization_quirks & RETRO_SERIALIZATION_QUIRK_PLATFORM_DEPENDENT)
+      quirks |= NETPLAY_QUIRK_PLATFORM_DEPENDENT;
+
+   netplay_host             = *host;
+   netplay_host_system      = *core;
+   netplay_host_content_crc = content_crc;
+   cbs.state_cb             = netplay_runtime_input;
+   net_st->data = netplay_new(address, NULL, port, NULL, 30, &cbs,
+         &netplay_standalone_core, false, nickname, quirks,
+         NETPLAY_MODUS_INPUT_FRAME_SYNC);
+
+   if (net_st->data && netplay_start_client(net_st->data))
+      return true;
+
+   netplay_standalone_disconnect();
+   return false;
+}
+
+bool netplay_standalone_step(void)
+{
+   net_driver_state_t *net_st = &networking_driver_st;
+   if (!net_st->data)
+      return false;
+
+   if (netplay_pre_frame(net_st->data) && net_st->data)
+   {
+      netplay_runtime_run();
+      netplay_post_frame(net_st->data);
+   }
+
+   return net_st->data != NULL;
+}
+
+bool netplay_standalone_playing(void)
+{
+   netplay_t *netplay = networking_driver_st.data;
+   return netplay && netplay->self_mode == NETPLAY_CONNECTION_PLAYING;
+}
+
+bool netplay_standalone_replaying(void)
+{
+   return netplay_should_skip(networking_driver_st.data);
+}
+
+int16_t netplay_standalone_input(unsigned port, unsigned device,
+      unsigned index, unsigned id)
+{
+   return input_state_net(port, device, index, id);
+}
+
+void netplay_standalone_disconnect(void)
+{
+   netplay_t *netplay = networking_driver_st.data;
+
+   if (netplay)
+      netplay_disconnect(netplay);
+   memset(&netplay_host, 0, sizeof(netplay_host));
+}
 #endif

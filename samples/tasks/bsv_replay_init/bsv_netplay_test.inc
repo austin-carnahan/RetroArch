@@ -83,9 +83,8 @@ bool core_run(void)
 }
 
 /* External effects of post-frame; all movie work stays in the real code. */
-void input_driver_set_nonblocking(bool value) { (void)value; }
-void driver_set_nonblock_state(void) {}
-void core_reset(void) {}
+static void netplay_runtime_set_catchup(bool enabled) { (void)enabled; }
+static void netplay_runtime_reset(void) {}
 bool netplay_wait_and_init_serialization(netplay_t *netplay)
 { (void)netplay; return true; }
 static bool netplay_cmd_stall(netplay_t *netplay,
