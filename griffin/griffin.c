@@ -1929,6 +1929,7 @@ NETPLAY
 #include "../network/natt_desc.c"
 #include "../network/natt.c"
 #include "../network/netplay/netplay_frontend.c"
+#include "../network/netplay/netplay_retroarch.c"
 #include "../network/netplay/netplay_link.c"
 #include "../libretro-common/link/link_net.c"
 #include "../network/netplay/netplay_room_parse.c"

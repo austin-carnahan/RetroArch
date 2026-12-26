@@ -49,7 +49,7 @@ libretro-common/formats/mp4/rsvq1.h|memcpy|s->motion|s->motion
 libretro-common/formats/opus/ropus.c|memcpy|ctrl->PredCoef_Q12|ctrl->PredCoef_Q12
 libretro-common/formats/opus/ropus.c|memcpy|oldBandE|oldBandE
 libretro-common/include/array/rhmap.h|memcpy|values|values
-network/netplay/netplay_frontend.c|memcpy|chat->messages|chat->messages
+network/netplay/netplay_retroarch.c|memcpy|chat->messages|chat->messages
 network/netplay/netplay_frontend.c|memcpy|netplay->buffer|netplay->buffer
 tasks/patch_stream.c|memcpy|ps->out|ps->out
 tasks/task_patch.c|memcpy|bps.target_data|bps.target_data

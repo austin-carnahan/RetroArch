@@ -1362,7 +1362,8 @@ check_gates "griffin: no crypto (console shape)" "$UIDEFS -DRARCH_INTERNAL -DHAV
 # and netplay widgets, and the menu entries either drives, are the edges
 # where a declaration goes missing.
 check_gates "gates: netplay, no UI" \
-   "$UIDEFS -DHAVE_NETWORKING" network/netplay/netplay_frontend.c
+   "$UIDEFS -DHAVE_NETWORKING" network/netplay/netplay_frontend.c \
+   network/netplay/netplay_retroarch.c
 check_gates "gates: cheevos, no UI" \
    "$UIDEFS -DHAVE_CHEEVOS -DRC_CLIENT_SUPPORTS_HASH" cheevos/cheevos.c
 check_gates "gates: run-ahead, no UI" \

@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[3]
-source = (root / 'network/netplay/netplay_frontend.c').read_text(encoding='utf-8')
+source = (root / 'network/netplay/netplay_retroarch.c').read_text(encoding='utf-8')
 names = ['netplay_mitm_query_ready', 'netplay_mitm_query_result',
          'netplay_mitm_query_have', 'netplay_mitm_query',
          'netplay_host_setup_handler', 'netplay_host_setup_cleanup',

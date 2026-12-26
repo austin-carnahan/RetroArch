@@ -557,6 +557,85 @@ enum netplay_flags
    NETPLAY_FLAG_STATE_CRC_UNUSABLE            = (1 << 17)
 };
 
+#ifdef TCP_NODELAY
+#define SET_TCP_NODELAY(fd) \
+   { \
+      int on = 1; \
+      if (setsockopt((fd), IPPROTO_TCP, TCP_NODELAY, \
+            (const char *) &on, sizeof(on)) < 0) \
+         netplay_log(NETPLAY_LOG_WARN, "[Netplay] Could not set netplay TCP socket to nodelay. Expect jitter.\n"); \
+   }
+#else
+#define SET_TCP_NODELAY(fd)
+#endif
+
+#if defined(F_SETFD) && defined(FD_CLOEXEC)
+#define SET_FD_CLOEXEC(fd) \
+   if (fcntl((fd), F_SETFD, FD_CLOEXEC) < 0) \
+      netplay_log(NETPLAY_LOG_WARN, "[Netplay] Cannot set netplay port to close-on-exec. It may fail to reopen.\n");
+#else
+#define SET_FD_CLOEXEC(fd)
+#endif
+
+#define RECV(buf, sz) \
+   recvd = netplay_recv(&connection->recv_packet_buffer, connection->fd, (buf), (sz)); \
+   if (recvd >= 0) \
+   { \
+      if (recvd < (ssize_t) (sz)) \
+      { \
+         netplay_recv_reset(&connection->recv_packet_buffer); \
+         return true; \
+      } \
+   } \
+   else
+
+#define STRING_SAFE(str, sz) (str)[(sz) - 1] = '\0'
+
+#define SET_PING(connection) \
+   ping = (int32_t)((cpu_features_get_time_usec() - (connection)->ping_timer) / 1000); \
+   if ((connection)->ping < 0 || ping < (connection)->ping) \
+      (connection)->ping = ping;
+
+#define REQUIRE_PROTOCOL_VERSION(connection, version) \
+   if ((connection)->netplay_protocol >= (version))
+
+#define REQUIRE_PROTOCOL_RANGE(connection, vmin, vmax) \
+   if ((connection)->netplay_protocol >= (vmin) && \
+         (connection)->netplay_protocol <= (vmax))
+
+#define NETPLAY_MAGIC 0x52414E50 /* RANP */
+#define FULL_MAGIC    0x46554C4C /* FULL */
+#define POKE_MAGIC    0x504F4B45 /* POKE */
+#define BANNED_MAGIC  0x44454E59 /* DENY */
+
+/* Discovery magics */
+#define DISCOVERY_QUERY_MAGIC    0x52414E51 /* RANQ */
+#define DISCOVERY_RESPONSE_MAGIC 0x52414E53 /* RANS */
+
+/* MITM magics */
+#define MITM_SESSION_MAGIC 0x52415453 /* RATS */
+#define MITM_LINK_MAGIC    0x5241544C /* RATL */
+#define MITM_ADDR_MAGIC    0x52415441 /* RATA */
+#define MITM_PING_MAGIC    0x52415450 /* RATP */
+
+struct ad_packet
+{
+   uint32_t header;
+   int32_t  content_crc;
+   int32_t  port;
+   uint32_t has_password;
+   char     nick[NETPLAY_NICK_LEN];
+   char     frontend[NETPLAY_HOST_STR_LEN];
+   char     core[NETPLAY_HOST_STR_LEN];
+   char     core_version[NETPLAY_HOST_STR_LEN];
+   char     retroarch_version[NETPLAY_HOST_STR_LEN];
+   char     content[NETPLAY_HOST_LONGSTR_LEN];
+   char     subsystem_name[NETPLAY_HOST_LONGSTR_LEN];
+};
+
+/* The one netplay session and RetroArch's netplay state */
+extern net_driver_state_t networking_driver_st;
+
 enum netplay_log_level
 {
    NETPLAY_LOG_DEBUG = 0,
@@ -679,6 +758,10 @@ struct netplay_core_callbacks
    bool (*supports_netplay)(void);
    bool (*supports_savestate)(void);
 };
+
+/* Show a chat line from @nick */
+void netplay_show_chat(netplay_t *netplay, const char *nick,
+      const char *msg);
 
 /* Run the frontend as fast as it can while the engine catches up */
 void netplay_set_catchup(bool enabled);
@@ -1031,5 +1114,44 @@ void netplay_mdns_unpublish(void);
 void netplay_mdns_start_discovery(void);
 void netplay_mdns_finish_discovery(net_driver_state_t *net_st);
 void netplay_mdns_suspend(void);
+
+/* Engine functions netplay_retroarch.c calls */
+void netplay_relay_chat(netplay_t *netplay, const char *nick,
+   const char *msg);
+bool netplay_should_skip(netplay_t *netplay);
+bool netplay_poll(netplay_t *netplay, bool block_libretro_input);
+void netplay_free(netplay_t *netplay);
+bool netplay_wants_lockstep(const struct netplay_settings *settings,
+      const struct netplay_core_callbacks *core);
+netplay_t *netplay_new(const char *server, const char *mitm,
+      uint16_t port, const char *mitm_session,
+      uint32_t check_frames, const struct retro_callbacks *cb,
+      const struct netplay_core_callbacks *core,
+      bool nat_traversal, const char *nick, uint32_t quirks,
+      enum netplay_modus modus);
+void netplay_toggle_play_spectate(netplay_t *netplay);
+bool netplay_handshake_init_send(netplay_t *netplay,
+   struct netplay_connection *connection, uint32_t protocol);
+void RETRO_CALLCONV netplay_netpacket_send_cb(int flags,
+      const void* buf, size_t len, uint16_t client_id);
+void RETRO_CALLCONV netplay_netpacket_poll_receive_cb(void);
+void netplay_free_states(netplay_t *netplay);
+bool netplay_init_serialization(netplay_t *netplay);
+size_t retrieve_client_info(netplay_t *netplay, netplay_client_info_t *buf);
+void netplay_post_frame(netplay_t *netplay);
+bool netplay_pre_frame(netplay_t *netplay);
+bool netplay_have_any_active_connection(netplay_t *netplay);
+void netplay_frontend_paused(netplay_t *netplay, bool paused);
+bool netplay_sync_pre_frame(netplay_t *netplay);
+void netplay_core_reset(netplay_t *netplay);
+void netplay_disconnect(netplay_t *netplay);
+bool kick_client_by_id_and_name(netplay_t *netplay,
+      int client_id, const char *client_name, bool ban);
+bool kick_client_by_id(netplay_t *netplay, int client_id, bool ban);
+bool kick_client_by_name(netplay_t *netplay, const char *client_name,
+      bool ban);
+#ifdef HAVE_BSV_MOVIE
+void netplay_bsv_stop(netplay_t *netplay, const char *reason);
+#endif
 
 #endif
