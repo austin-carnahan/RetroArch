@@ -30,8 +30,14 @@ check-sync: $(CORE)
 check-link: $(LINK)
 	$(PYTHON) netplay_link_e2e.py $(RETROARCH) ./$(LINK)
 
+# A frontend built on the netplay library (network/netplay/CMakeLists.txt,
+# LIBRETRO_NETPLAY_TEST_CLIENT=ON) joins RetroArch
+check-library: $(CORE)
+	@test -n "$(LIBRARY_CLIENT)" || { echo "set LIBRARY_CLIENT to netplay_session_client"; exit 1; }
+	$(PYTHON) netplay_session_e2e.py $(RETROARCH) ./$(CORE) $(LIBRARY_CLIENT)
+
 clean:
 	rm -f netplay_e2e_libretro.so netplay_e2e_libretro.dll
 	rm -f netplay_link_libretro.so netplay_link_libretro.dll
 
-.PHONY: all check check-sync check-link clean
+.PHONY: all check check-sync check-link check-library clean

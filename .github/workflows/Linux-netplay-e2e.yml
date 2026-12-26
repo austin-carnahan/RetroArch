@@ -39,7 +39,7 @@ jobs:
     name: Two retroarch processes in netplay
     runs-on: ubuntu-latest
     env:
-      APT_PKGS: build-essential pkg-config zlib1g-dev python3 ccache
+      APT_PKGS: build-essential pkg-config cmake zlib1g-dev python3 ccache
     timeout-minutes: 40
 
     steps:
@@ -91,4 +91,19 @@ jobs:
           # back; the peers' RAM agrees on every frame
           make -C samples/network/netplay_e2e
           timeout 600 make -C samples/network/netplay_e2e check RETROARCH=$PWD/retroarch
+          make -C samples/network/netplay_e2e clean
+
+      - name: Netplay library client against RetroArch
+        shell: bash
+        run: |
+          set -eu
+          # A frontend built on the netplay library joins the retroarch
+          # built above and plays as player two through rollbacks; other
+          # libretro frontends depend on this
+          cmake -S network/netplay -B build-netplay-library \
+            -DLIBRETRO_NETPLAY_TEST_CLIENT=ON
+          cmake --build build-netplay-library --parallel "$(nproc)"
+          timeout 300 make -C samples/network/netplay_e2e check-library \
+            RETROARCH=$PWD/retroarch \
+            LIBRARY_CLIENT=$PWD/build-netplay-library/netplay_session_client
           make -C samples/network/netplay_e2e clean
