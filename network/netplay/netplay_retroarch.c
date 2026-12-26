@@ -100,6 +100,7 @@
 #include "../cheevos/cheevos.h"
 #endif
 
+#include "netplay.h"
 #include "netplay_private.h"
 
 const mitm_server_t netplay_mitm_server_list[NETPLAY_MITM_SERVERS] = {

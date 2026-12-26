@@ -3,6 +3,7 @@
 
 #import <defines/cocoa_defines.h>
 
+#import "netplay.h"
 #import "netplay_private.h"
 
 #import "content.h"

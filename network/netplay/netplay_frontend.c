@@ -55,6 +55,11 @@
 #endif
 
 /* RetroArch's own features, which other frontends build without */
+#if defined(HAVE_BSV_MOVIE) || defined(HAVE_CHEEVOS) \
+      || defined(HAVE_NETPLAYDISCOVERY_NSNET)
+#include "netplay.h"
+#endif
+
 #ifdef HAVE_BSV_MOVIE
 #include "../../core.h"
 #include "../../input/bsv/bsvmovie.h"
@@ -71,6 +76,11 @@
 #endif
 
 #include "netplay_private.h"
+
+#ifdef HAVE_BSV_MOVIE
+/* RetroArch's netplay state, which replay recording checks */
+extern net_driver_state_t networking_driver_st;
+#endif
 
 
 #if 0

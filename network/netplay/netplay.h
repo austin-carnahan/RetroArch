@@ -40,23 +40,10 @@
 
 RETRO_BEGIN_DECLS
 
-typedef struct netplay netplay_t;
-
 #ifdef HAVE_BSV_MOVIE
 struct bsv_movie;
 bool netplay_bsv_movie_init(struct bsv_movie *movie);
 #endif
-
-typedef struct netplay_client_info
-{
-   uint32_t protocol;
-   uint32_t devices;
-   uint32_t slowdowns;
-   int32_t  ping;
-   int      id;
-   enum     rarch_netplay_connection_mode mode;
-   char     name[NETPLAY_NICK_LEN];
-} netplay_client_info_t;
 
 typedef struct mitm_server
 {
@@ -214,6 +201,13 @@ bool init_netplay_deferred(const char *server, unsigned port,
 void deinit_netplay(void);
 
 bool netplay_driver_ctl(enum rarch_netplay_ctl_state state, void *data);
+
+/* Bonjour discovery on Apple platforms */
+void netplay_mdns_publish(netplay_t *netplay);
+void netplay_mdns_unpublish(void);
+void netplay_mdns_start_discovery(void);
+void netplay_mdns_finish_discovery(net_driver_state_t *net_st);
+void netplay_mdns_suspend(void);
 
 /**
  * netplay_mitm_query_prefetch:

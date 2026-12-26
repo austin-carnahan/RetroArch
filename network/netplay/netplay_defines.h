@@ -165,4 +165,17 @@ enum net_driver_state_flags
    NET_DRIVER_ST_FLAG_HAS_SET_NETPLAY_CHECK_FRAMES = (1 << 6)
 };
 
+typedef struct netplay netplay_t;
+
+typedef struct netplay_client_info
+{
+   uint32_t protocol;
+   uint32_t devices;
+   uint32_t slowdowns;
+   int32_t  ping;
+   int      id;
+   enum     rarch_netplay_connection_mode mode;
+   char     name[NETPLAY_NICK_LEN];
+} netplay_client_info_t;
+
 #endif

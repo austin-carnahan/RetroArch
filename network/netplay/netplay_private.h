@@ -18,7 +18,7 @@
 #ifndef __RARCH_NETPLAY_PRIVATE_H
 #define __RARCH_NETPLAY_PRIVATE_H
 
-#include "netplay.h"
+#include "netplay_defines.h"
 #include "netplay_protocol.h"
 
 #include <stdint.h>
@@ -633,9 +633,6 @@ struct ad_packet
    char     subsystem_name[NETPLAY_HOST_LONGSTR_LEN];
 };
 
-/* The one netplay session and RetroArch's netplay state */
-extern net_driver_state_t networking_driver_st;
-
 enum netplay_log_level
 {
    NETPLAY_LOG_DEBUG = 0,
@@ -802,6 +799,10 @@ bool netplay_input_blocked(void);
 /* Every connection has hung up: tear the session down. This may free
  * the netplay_t the engine was using. */
 void netplay_ended(void);
+
+/* The fingerprint of the loaded content, which peers compare to check
+ * they loaded the same game */
+uint32_t netplay_content_crc(void);
 
 /* The RETRO_DEVICE_* the frontend has set for input @port */
 unsigned netplay_input_device(unsigned port);
@@ -1140,12 +1141,6 @@ bool netplay_cmd_mode(netplay_t *netplay,
  **/
 void netplay_load_savestate(netplay_t *netplay,
       netplay_serial_info_t *serial_info, bool save);
-
-void netplay_mdns_publish(netplay_t *netplay);
-void netplay_mdns_unpublish(void);
-void netplay_mdns_start_discovery(void);
-void netplay_mdns_finish_discovery(net_driver_state_t *net_st);
-void netplay_mdns_suspend(void);
 
 /* Engine functions netplay_retroarch.c calls */
 void netplay_send_password(netplay_t *netplay, const char *line);
