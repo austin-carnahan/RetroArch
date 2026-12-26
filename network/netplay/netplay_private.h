@@ -568,6 +568,36 @@ enum netplay_log_level
 /* The engine's log output. The frontend decides where it goes. */
 void netplay_log(enum netplay_log_level level, const char *fmt, ...);
 
+/* The user's netplay settings as the engine reads them. */
+struct netplay_settings
+{
+   const char *password;
+   const char *spectate_password;
+   /* One flag per device, MAX_INPUT_DEVICES long */
+   const bool *request_devices;
+   unsigned max_connections;
+   unsigned max_ping;
+   unsigned share_digital;
+   unsigned share_analog;
+   unsigned input_latency_frames_min;
+   unsigned input_latency_frames_range;
+   unsigned run_ahead_frames;
+   bool allow_pausing;
+   bool allow_slaves;
+   bool require_slaves;
+   bool analog_joypads;
+   bool lockstep;
+   bool start_as_spectator;
+   bool extra_notifications;
+   bool run_ahead_enabled;
+   bool cheevos_enable;
+};
+
+/* The frontend's current settings. The user can change them during a
+ * session, so read them where they are used rather than keeping a copy.
+ * The strings stay valid until the next call. */
+const struct netplay_settings *netplay_settings(void);
+
 /* Core operations on the emulation thread. State callbacks use the core's
  * rollback savestate context. */
 struct netplay_core_callbacks

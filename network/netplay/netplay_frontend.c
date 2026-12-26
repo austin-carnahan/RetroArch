@@ -303,6 +303,35 @@ void netplay_log(enum netplay_log_level level, const char *fmt, ...)
    }
 }
 
+const struct netplay_settings *netplay_settings(void)
+{
+   static struct netplay_settings current;
+   const settings_t *settings = config_get_ptr();
+
+   current.password                   = settings->paths.netplay_password;
+   current.spectate_password          = settings->paths.netplay_spectate_password;
+   current.max_connections            = settings->uints.netplay_max_connections;
+   current.max_ping                   = settings->uints.netplay_max_ping;
+   current.share_digital              = settings->uints.netplay_share_digital;
+   current.share_analog               = settings->uints.netplay_share_analog;
+   current.input_latency_frames_min   = settings->uints.netplay_input_latency_frames_min;
+   current.input_latency_frames_range = settings->uints.netplay_input_latency_frames_range;
+   current.run_ahead_frames           = settings->uints.run_ahead_frames;
+   current.allow_pausing              = settings->bools.netplay_allow_pausing;
+   current.allow_slaves               = settings->bools.netplay_allow_slaves;
+   current.require_slaves             = settings->bools.netplay_require_slaves;
+   current.analog_joypads             = settings->bools.netplay_analog_joypads;
+   current.lockstep                   = settings->bools.netplay_lockstep;
+   current.request_devices            = settings->bools.netplay_request_devices;
+   current.start_as_spectator         = settings->bools.netplay_start_as_spectator;
+   current.extra_notifications        = settings->bools.notification_show_netplay_extra;
+   current.run_ahead_enabled          = settings->bools.run_ahead_enabled;
+#ifdef HAVE_CHEEVOS
+   current.cheevos_enable             = settings->bools.cheevos_enable;
+#endif
+   return &current;
+}
+
 net_driver_state_t *networking_state_get_ptr(void)
 {
    return &networking_driver_st;
@@ -1088,7 +1117,7 @@ static bool netplay_handshake_init_send(netplay_t *netplay,
    struct netplay_connection *connection, uint32_t protocol)
 {
    uint32_t header[6];
-   settings_t *settings = config_get_ptr();
+   const struct netplay_settings *settings = netplay_settings();
 
    header[0] = htonl(NETPLAY_MAGIC);
    header[1] = htonl(NETPLAY_PLATFORM_MAGIC);
@@ -1096,8 +1125,8 @@ static bool netplay_handshake_init_send(netplay_t *netplay,
 
    if ((netplay->flags & NETPLAY_FLAG_IS_SERVER))
    {
-      if (     *settings->paths.netplay_password
-            || *settings->paths.netplay_spectate_password)
+      if (     *settings->password
+            || *settings->spectate_password)
       {
          /* Demand a password */
          connection->salt = netplay_password_salt(netplay, connection);
@@ -1422,12 +1451,12 @@ bool netplay_handshake_init(netplay_t *netplay,
 
    if (ntohl(header[5]) != netplay_impl_magic())
    {
-      settings_t *settings = config_get_ptr();
+      const struct netplay_settings *settings = netplay_settings();
 
       /* We allow the connection but warn that this could cause issues. */
       _msg = msg_hash_to_str(MSG_NETPLAY_DIFFERENT_VERSIONS);
       netplay_log(NETPLAY_LOG_WARN, "[Netplay] %s\n", _msg);
-      if (!(netplay->flags & NETPLAY_FLAG_IS_SERVER) && settings->bools.notification_show_netplay_extra)
+      if (!(netplay->flags & NETPLAY_FLAG_IS_SERVER) && settings->extra_notifications)
          runloop_msg_queue_push(_msg, strlen(_msg), 1, 180, false, NULL,
             MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_INFO);
    }
@@ -1478,7 +1507,7 @@ static void netplay_handshake_ready(netplay_t *netplay,
 {
    size_t _len;
    char msg[512];
-   settings_t *settings = config_get_ptr();
+   const struct netplay_settings *settings = netplay_settings();
 
    if ((netplay->flags & NETPLAY_FLAG_IS_SERVER))
    {
@@ -1507,7 +1536,7 @@ static void netplay_handshake_ready(netplay_t *netplay,
       if a connection was successfully made before an error,
       but not as useful to the server.
       Let it be optional if server. */
-   if (!(netplay->flags & NETPLAY_FLAG_IS_SERVER) || settings->bools.notification_show_netplay_extra)
+   if (!(netplay->flags & NETPLAY_FLAG_IS_SERVER) || settings->extra_notifications)
       runloop_msg_queue_push(msg, _len, 1, 180, false, NULL,
          MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_INFO);
 }
@@ -1792,14 +1821,14 @@ static bool netplay_handshake_pre_nick(netplay_t *netplay,
 
    if ((netplay->flags & NETPLAY_FLAG_IS_SERVER))
    {
-      settings_t *settings = config_get_ptr();
+      const struct netplay_settings *settings = netplay_settings();
 
       if (!netplay_handshake_nick(netplay, connection))
          return false;
 
       /* There's a password, so just put them in PRE_PASSWORD mode */
-      if (     *settings->paths.netplay_password
-            || *settings->paths.netplay_spectate_password)
+      if (     *settings->password
+            || *settings->spectate_password)
          connection->mode = NETPLAY_CONNECTION_PRE_PASSWORD;
       else
       {
@@ -1834,7 +1863,7 @@ static bool netplay_handshake_pre_password(netplay_t *netplay,
    char password[8+NETPLAY_PASS_LEN]; /* 8 for salt */
    char hash[NETPLAY_PASS_HASH_LEN+1]; /* + NULL terminator */
    bool correct         = false;
-   settings_t *settings = config_get_ptr();
+   const struct netplay_settings *settings = netplay_settings();
 
    RECV(&password_buf, sizeof(password_buf)) {}
 
@@ -1850,9 +1879,9 @@ static bool netplay_handshake_pre_password(netplay_t *netplay,
    /* Calculate the correct password hash(es) and compare */
    snprintf(password, sizeof(password), "%08lX", (unsigned long)connection->salt);
 
-   if (*settings->paths.netplay_password)
+   if (*settings->password)
    {
-      strlcpy(password + 8, settings->paths.netplay_password,
+      strlcpy(password + 8, settings->password,
          sizeof(password) - 8);
       sha256_hash(hash, (uint8_t *) password, strlen(password));
 
@@ -1863,9 +1892,9 @@ static bool netplay_handshake_pre_password(netplay_t *netplay,
       }
    }
    if (     !correct
-         && *settings->paths.netplay_spectate_password)
+         && *settings->spectate_password)
    {
-      strlcpy(password + 8, settings->paths.netplay_spectate_password,
+      strlcpy(password + 8, settings->spectate_password,
          sizeof(password) - 8);
       sha256_hash(hash, (uint8_t *) password, strlen(password));
 
@@ -1906,8 +1935,8 @@ static bool netplay_handshake_pre_info(netplay_t *netplay,
    uint32_t content_crc             = 0;
    int32_t  ping                    = 0;
    struct retro_system_info *system = &runloop_state_get_ptr()->system.info;
-   settings_t *settings             = config_get_ptr();
-   bool extra_notifications         = settings->bools.notification_show_netplay_extra;
+   const struct netplay_settings *settings             = netplay_settings();
+   bool extra_notifications         = settings->extra_notifications;
 
    RECV(&info_buf, sizeof(info_buf.cmd))
    {
@@ -2015,7 +2044,7 @@ static bool netplay_handshake_pre_info(netplay_t *netplay,
    /* Now switch to the right mode */
    if ((netplay->flags & NETPLAY_FLAG_IS_SERVER))
    {
-      unsigned max_ping = settings->uints.netplay_max_ping;
+      unsigned max_ping = settings->max_ping;
 
       if (max_ping && (unsigned)connection->ping > max_ping)
          return false;
@@ -2087,7 +2116,7 @@ static bool netplay_handshake_pre_sync(netplay_t *netplay,
    bool paused;
    char new_nick[NETPLAY_NICK_LEN];
    retro_ctx_memory_info_t mem_info;
-   settings_t *settings = config_get_ptr();
+   const struct netplay_settings *settings = netplay_settings();
 
    RECV(cmd, sizeof(cmd))
    {
@@ -2307,7 +2336,7 @@ static bool netplay_handshake_pre_sync(netplay_t *netplay,
             netplay_netpacket_send_cb, netplay_netpacket_poll_receive_cb);
 
    /* Ask to switch to playing mode if we should */
-   if (!settings->bools.netplay_start_as_spectator)
+   if (!settings->start_as_spectator)
       return netplay_cmd_mode(netplay, NETPLAY_CONNECTION_PLAYING);
 
 #ifdef HAVE_CHEEVOS
@@ -3371,8 +3400,8 @@ void netplay_recv_flush(struct socket_buffer *sbuf)
 static bool netplay_full(netplay_t *netplay, int fd)
 {
    size_t i;
-   settings_t *settings     = config_get_ptr();
-   unsigned max_connections = settings->uints.netplay_max_connections;
+   const struct netplay_settings *settings     = netplay_settings();
+   unsigned max_connections = settings->max_connections;
    unsigned total           = 0;
 
    if (!max_connections || max_connections >= MAX_CLIENTS)
@@ -5040,7 +5069,7 @@ static void netplay_hangup(netplay_t *netplay,
    char msg[512];
    const char *_msg;
    bool was_playing     = false;
-   settings_t *settings = config_get_ptr();
+   const struct netplay_settings *settings = netplay_settings();
 
    if (!netplay || (!(connection->flags & NETPLAY_CONN_FLAG_ACTIVE)))
       return;
@@ -5083,7 +5112,7 @@ static void netplay_hangup(netplay_t *netplay,
    /* This notification is really only important to the server if the client was playing.
     * Let it be optional if server and the client wasn't playing. */
    if (!(netplay->flags & NETPLAY_FLAG_IS_SERVER) || was_playing ||
-         settings->bools.notification_show_netplay_extra)
+         settings->extra_notifications)
       runloop_msg_queue_push(_msg, strlen(_msg), 1, 180, false, NULL,
          MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_INFO);
 
@@ -5797,9 +5826,9 @@ static void netplay_handle_play_spectate(netplay_t *netplay,
             if (connection)
             {
                bool       slave            = false;
-               settings_t *settings        = config_get_ptr();
-               bool netplay_allow_slaves   = settings->bools.netplay_allow_slaves;
-               bool netplay_require_slaves = settings->bools.netplay_require_slaves;
+               const struct netplay_settings *settings        = netplay_settings();
+               bool netplay_allow_slaves   = settings->allow_slaves;
+               bool netplay_require_slaves = settings->require_slaves;
 
                /* Slave mode unused when core uses netpacket interface */
                if (     netplay_allow_slaves
@@ -5912,19 +5941,19 @@ bool netplay_cmd_mode(netplay_t *netplay,
          {
             uint32_t i;
             uint8_t share_mode;
-            settings_t *settings = config_get_ptr();
+            const struct netplay_settings *settings = netplay_settings();
 
             /* Add a share mode if requested */
             share_mode = netplay_settings_share_mode(
-               settings->uints.netplay_share_digital,
-               settings->uints.netplay_share_analog
+               settings->share_digital,
+               settings->share_analog
             );
             buf |= (uint32_t)share_mode << 16;
 
             /* Request devices */
             for (i = 0; i < MAX_INPUT_DEVICES; i++)
             {
-               if (settings->bools.netplay_request_devices[i])
+               if (settings->request_devices[i])
                   buf |= 1U << i;
             }
 
@@ -8149,8 +8178,8 @@ static bool netplay_init_serialization(netplay_t *netplay)
 
 #ifdef HAVE_CHEEVOS
       {
-         const settings_t* settings = config_get_ptr();
-         if (settings->bools.cheevos_enable)
+         const struct netplay_settings *settings = netplay_settings();
+         if (settings->cheevos_enable)
          {
             /* 8-byte flags + content */
             netplay->cheevos_size = 8 + rcheevos_get_serialize_size();
@@ -8354,10 +8383,10 @@ static void netplay_free(netplay_t *netplay)
 /* Lockstep, asked for or where rollback cannot go: a core whose
  * states load but not deterministically enough to rewind on, or one
  * whose state is too large to keep one per buffered frame */
-static bool netplay_wants_lockstep(const settings_t *settings,
+static bool netplay_wants_lockstep(const struct netplay_settings *settings,
       const struct netplay_core_callbacks *core)
 {
-   if (settings->bools.netplay_lockstep)
+   if (settings->lockstep)
       return true;
    if (!core_info_current_supports_netplay())
       return core_info_current_supports_savestate();
@@ -8388,7 +8417,7 @@ static netplay_t *netplay_new(const char *server, const char *mitm,
    netplay->flags |= NETPLAY_FLAG_CRCS_VALID;
    /* Our own choice: a lockstep peer plays with a rollback one */
    if (     modus == NETPLAY_MODUS_INPUT_FRAME_SYNC
-         && netplay_wants_lockstep(config_get_ptr(), core))
+         && netplay_wants_lockstep(netplay_settings(), core))
       netplay->flags |= NETPLAY_FLAG_LOCKSTEP;
    netplay->listen_fd        = -1;
    netplay->next_announce    = -1;
@@ -8404,7 +8433,7 @@ static netplay_t *netplay_new(const char *server, const char *mitm,
    if ((netplay->flags & NETPLAY_FLAG_IS_SERVER))
    {
       unsigned i;
-      settings_t *settings = config_get_ptr();
+      const struct netplay_settings *settings = netplay_settings();
 
       netplay->tcp_port     = port;
       netplay->ext_tcp_port = port;
@@ -8422,7 +8451,7 @@ static netplay_t *netplay_new(const char *server, const char *mitm,
       {
          uint32_t device = input_config_get_device(i);
 
-         if (     settings->bools.netplay_analog_joypads
+         if (     settings->analog_joypads
                && (device & RETRO_DEVICE_MASK) == RETRO_DEVICE_JOYPAD)
          {
             device          = NETPLAY_DEVICE_ANALOG_JOYPAD(device);
@@ -8448,18 +8477,18 @@ static netplay_t *netplay_new(const char *server, const char *mitm,
          }
       }
 
-      if (settings->bools.netplay_allow_pausing)
+      if (settings->allow_pausing)
          netplay->flags |=  NETPLAY_FLAG_ALLOW_PAUSING;
       else
          netplay->flags &= ~NETPLAY_FLAG_ALLOW_PAUSING;
       netplay->input_latency_frames_min =
-         settings->uints.netplay_input_latency_frames_min;
-      if (settings->bools.run_ahead_enabled)
+         settings->input_latency_frames_min;
+      if (settings->run_ahead_enabled)
          netplay->input_latency_frames_min -=
-            settings->uints.run_ahead_frames;
+            settings->run_ahead_frames;
       netplay->input_latency_frames_max =
          netplay->input_latency_frames_min +
-         settings->uints.netplay_input_latency_frames_range;
+         settings->input_latency_frames_range;
    }
    else
    {
@@ -8753,7 +8782,7 @@ static bool netplay_process_savestate1(netplay_t *netplay,
       retro_ctx_serialize_info_t *serial_info)
 {
 #ifdef HAVE_CHEEVOS
-   const settings_t* settings = config_get_ptr();
+   const struct netplay_settings *settings = netplay_settings();
 #endif
    const uint8_t* input       = (const uint8_t*)serial_info->data_const;
    const uint8_t* stop        = input + serial_info->size;
@@ -8793,7 +8822,7 @@ static bool netplay_process_savestate1(netplay_t *netplay,
          seen_core = true;
       }
 #ifdef HAVE_CHEEVOS
-      else if (memcmp(marker, NETPLAYSTATE_CHEEVOS_BLOCK, 4) == 0 && settings->bools.cheevos_enable)
+      else if (memcmp(marker, NETPLAYSTATE_CHEEVOS_BLOCK, 4) == 0 && settings->cheevos_enable)
       {
          bool hardcore_state;
 
@@ -8886,10 +8915,10 @@ static bool netplay_build_savestate(netplay_t* netplay, retro_ctx_serialize_info
 #ifdef HAVE_CHEEVOS
    if ((netplay->flags & NETPLAY_FLAG_IS_SERVER) || (force_capture_achievements && netplay->cheevos_size > 8))
    {
-      const settings_t* settings = config_get_ptr();
+      const struct netplay_settings *settings = netplay_settings();
       size_t cheevos_size = 8;
 
-      if (settings->bools.cheevos_enable)
+      if (settings->cheevos_enable)
       {
          if (netplay->cheevos_size > 8 && rcheevos_get_serialized_data(output + 16))
             cheevos_size = netplay->cheevos_size;
@@ -10685,7 +10714,7 @@ bool init_netplay(const char *server, unsigned port, const char *mitm_session)
 
    /* Rollback rewinds on savestates, so they must be deterministic;
     * lockstep loads one only to join or resync */
-   if ((!(netplay_wants_lockstep(settings, &netplay_retroarch_core)
+   if ((!(netplay_wants_lockstep(netplay_settings(), &netplay_retroarch_core)
             ? core_info_current_supports_savestate()
             : core_info_current_supports_netplay())
          || serialization_quirks & (RETRO_SERIALIZATION_QUIRK_INCOMPLETE
@@ -11414,7 +11443,7 @@ bool netplay_driver_ctl(enum rarch_netplay_ctl_state state, void *data)
       case RARCH_NETPLAY_CTL_USE_LOCKSTEP:
          ret =     !net_st->core_netpacket_interface
                &&  (content_get_flags() & CONTENT_ST_FLAG_IS_INITED)
-               &&  netplay_wants_lockstep(config_get_ptr(), &netplay_retroarch_core);
+               &&  netplay_wants_lockstep(netplay_settings(), &netplay_retroarch_core);
          break;
 
       case RARCH_NETPLAY_CTL_ALLOW_TIMESKIP:
