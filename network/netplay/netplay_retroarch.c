@@ -2214,16 +2214,8 @@ bool init_netplay(const char *server, unsigned port, const char *mitm_session)
       if (!settings->bools.netplay_start_as_spectator)
          netplay_toggle_play_spectate(netplay);
    }
-   else
-   {
-      /* Start our handshake */
-      if (!netplay_handshake_init_send(netplay, &netplay->connections[0],
-            LOW_NETPLAY_PROTOCOL_VERSION))
-         goto failure;
-
-      netplay->connections[0].mode = NETPLAY_CONNECTION_INIT;
-      netplay->self_mode           = NETPLAY_CONNECTION_INIT;
-   }
+   else if (!netplay_start_client(netplay))
+      goto failure;
 
    /* Tell a core that uses the netpacket interface that the host is ready */
    if ((netplay->flags & NETPLAY_FLAG_IS_SERVER) && net_st->core_netpacket_interface &&

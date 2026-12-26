@@ -1144,6 +1144,7 @@ void netplay_load_savestate(netplay_t *netplay,
 
 /* Engine functions netplay_retroarch.c calls */
 void netplay_send_password(netplay_t *netplay, const char *line);
+bool netplay_start_client(netplay_t *netplay);
 void netplay_relay_chat(netplay_t *netplay, const char *nick,
    const char *msg);
 bool netplay_should_skip(netplay_t *netplay);

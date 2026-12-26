@@ -7273,6 +7273,23 @@ void netplay_free(netplay_t *netplay)
 }
 
 /**
+ * netplay_start_client
+ * @netplay              : a client from netplay_new()
+ *
+ * Start the handshake with the host.
+ **/
+bool netplay_start_client(netplay_t *netplay)
+{
+   if (!netplay_handshake_init_send(netplay, &netplay->connections[0],
+         LOW_NETPLAY_PROTOCOL_VERSION))
+      return false;
+
+   netplay->connections[0].mode = NETPLAY_CONNECTION_INIT;
+   netplay->self_mode           = NETPLAY_CONNECTION_INIT;
+   return true;
+}
+
+/**
  * netplay_new:
  * @server               : IP address of server.
  * @mitm                 : IP address of the MITM/tunnel server.
