@@ -160,6 +160,11 @@ netplay_t *netplay_current(void)
    return networking_driver_st.data;
 }
 
+const char *netplay_frontend_version(void)
+{
+   return PACKAGE_VERSION;
+}
+
 static bool netplay_retroarch_run_frame(void)
 {
    bool ran;

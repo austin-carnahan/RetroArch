@@ -772,6 +772,10 @@ void netplay_set_catchup(bool enabled);
  * callbacks carry no context, so there is one session at a time. */
 netplay_t *netplay_current(void);
 
+/* The version the frontend identifies with in the handshake. Peers
+ * hash it with the protocol version and warn when theirs differs. */
+const char *netplay_frontend_version(void);
+
 /* The RETRO_DEVICE_* the frontend has set for input @port */
 unsigned netplay_input_device(unsigned port);
 

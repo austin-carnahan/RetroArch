@@ -164,14 +164,14 @@ static bool netplay_init_socket_buffers(netplay_t *netplay);
 /**
  * netplay_impl_magic:
  *
- * A pseudo-hash of the RetroArch and Netplay version, so only compatible
- * versions play together.
+ * A pseudo-hash of the frontend and Netplay version. Peers whose hashes
+ * differ are warned that they may not play together.
  */
 static uint32_t netplay_impl_magic(void)
 {
    size_t i;
    uint32_t res    = 0;
-   const char *ver = PACKAGE_VERSION;
+   const char *ver = netplay_frontend_version();
    for (i = 0; ver[i]; i++)
       res ^= ver[i] << (i & 0xf);
    res ^= NETPLAY_PROTOCOL_VERSION << (i & 0xf);
