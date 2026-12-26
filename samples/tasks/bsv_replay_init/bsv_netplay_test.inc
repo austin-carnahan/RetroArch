@@ -8,7 +8,7 @@
 #include "../../../network/netplay/netplay_private.h"
 #include "../../../tasks/tasks_internal.h"
 
-static net_driver_state_t networking_driver_st;
+net_driver_state_t networking_driver_st;
 static uint16_t bsv_remote[8];
 static uint32_t bsv_first_frame = 500;
 static unsigned bsv_core_runs;
