@@ -81,7 +81,9 @@ struct netplay_runtime
    const struct retro_memory_map *(*memory_map)(void *userdata);
 
    /* Optional. Run frames as fast as possible while enabled, so the
-    * session can catch up with the host. */
+    * session can catch up with the host. A session that ends or is
+    * closed while catching up doesn't call this with false: restore
+    * normal pacing yourself then. */
    void (*set_catchup)(void *userdata, bool enabled);
 
    /* Optional. Log lines, notices for the player, and chat. Text is
@@ -126,18 +128,19 @@ struct netplay_session_config
    const char *frontend_version;
 };
 
-/* Connect to the host and start the handshake. The session plays once
- * the host has sent its state; until then frames don't run. NULL if a
- * session is already open, the config or runtime is incomplete, or the
- * connection fails; the reason is logged. */
+/* Connect to the host and start the handshake; the host's state
+ * arrives during the steps that follow. NULL if a session is already
+ * open, the config or runtime is incomplete, or the connection fails;
+ * the reason is logged. */
 netplay_session_t *netplay_session_join(
       const struct netplay_session_config *config,
       const struct netplay_runtime *runtime);
 
 /* Once per frame: exchange input with the host and run the core when
- * it may advance, replaying frames after a rollback. Pacing between
- * calls is the frontend's. False once the session has ended; close it
- * then. */
+ * it may advance, replaying frames after a rollback. As in RetroArch,
+ * the core runs from the first step, before the host's state arrives;
+ * its output until then is not the shared game. Pacing between calls
+ * is the frontend's. False once the session has ended; close it then. */
 bool netplay_session_step(netplay_session_t *session);
 
 /* Whether the player controls a port, rather than spectating or still
@@ -153,7 +156,8 @@ bool netplay_session_is_replaying(netplay_session_t *session);
 int16_t netplay_session_input(netplay_session_t *session, unsigned port,
       unsigned device, unsigned index, unsigned id);
 
-/* Hang up if still connected, and free the session. */
+/* Hang up if still connected, and free the session. Pacing that
+ * set_catchup changed is left as it is. */
 void netplay_session_close(netplay_session_t *session);
 
 #ifdef __cplusplus
