@@ -107,11 +107,29 @@ static bool netplay_lockstep_wants_crc(netplay_t *netplay, struct delta_frame *d
 static bool netplay_lockstep_take_crc(netplay_t *netplay,
       struct delta_frame *delta, bool have_state)
 { (void)netplay; (void)delta; return have_state; }
+static void bsv_serial_info(retro_ctx_serialize_info_t *out,
+      const netplay_serial_info_t *info)
+{
+   out->data_const = info->data_const;
+   out->data       = info->data;
+   out->size       = info->size;
+}
 static bool netplay_build_savestate(netplay_t *netplay,
-      retro_ctx_serialize_info_t *info, bool achievements)
-{ (void)netplay; (void)achievements; return core_serialize(info); }
-static bool netplay_process_savestate(netplay_t *netplay, retro_ctx_serialize_info_t *info)
-{ (void)netplay; return core_unserialize(info); }
+      netplay_serial_info_t *info, bool achievements)
+{
+   retro_ctx_serialize_info_t core_info;
+   (void)netplay; (void)achievements;
+   bsv_serial_info(&core_info, info);
+   return core_serialize(&core_info);
+}
+static bool netplay_process_savestate(netplay_t *netplay,
+      netplay_serial_info_t *info)
+{
+   retro_ctx_serialize_info_t core_info;
+   (void)netplay;
+   bsv_serial_info(&core_info, info);
+   return core_unserialize(&core_info);
+}
 static bool netplay_resolve_input(netplay_t *netplay, size_t ptr, bool resim)
 {
    uint32_t frame = netplay->buffer[ptr].frame;
