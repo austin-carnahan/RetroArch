@@ -16,6 +16,16 @@ static bool bsv_replaying_offline;
 static bool bsv_mask_reads;
 #define NETPLAY_ASSERT_MODUS(m) ((void)0)
 
+/* The engine's log service, which RetroArch supplies in netplay_retroarch.c */
+void netplay_log(enum netplay_log_level level, const char *fmt, ...)
+{
+   va_list ap;
+   (void)level;
+   va_start(ap, fmt);
+   vfprintf(stderr, fmt, ap);
+   va_end(ap);
+}
+
 #define input_driver_st input_st
 #include "netplay_bsv_frontend.inc"
 #undef input_driver_st
