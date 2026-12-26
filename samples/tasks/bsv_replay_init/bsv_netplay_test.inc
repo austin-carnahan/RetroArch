@@ -83,8 +83,7 @@ bool core_run(void)
 }
 
 /* External effects of post-frame; all movie work stays in the real code. */
-void input_driver_set_nonblocking(bool value) { (void)value; }
-void driver_set_nonblock_state(void) {}
+void netplay_set_catchup(bool enabled) { (void)enabled; }
 void core_reset(void) {}
 bool netplay_wait_and_init_serialization(netplay_t *netplay)
 { (void)netplay; return true; }
@@ -118,7 +117,8 @@ static bool netplay_resolve_input(netplay_t *netplay, size_t ptr, bool resim)
 
 static void bsv_net_setup(netplay_t *netplay, unsigned role)
 {
-   static const struct netplay_core_callbacks core = { core_run };
+   static const struct netplay_core_callbacks core = {
+      core_run, NULL, NULL, NULL, core_reset };
    unsigned i;
    memset(netplay, 0, sizeof(*netplay));
    memset(&networking_driver_st, 0, sizeof(networking_driver_st));

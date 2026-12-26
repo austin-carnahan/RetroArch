@@ -654,15 +654,34 @@ struct netplay_settings
  * The strings stay valid until the next call. */
 const struct netplay_settings *netplay_settings(void);
 
-/* Core operations on the emulation thread. State callbacks use the core's
- * rollback savestate context. */
+/* The engine reaches the frontend two ways. The functions declared above
+ * and netplay_set_catchup() are services each frontend defines once. The
+ * table below holds operations on the loaded core, called on the
+ * emulation thread; its state callbacks use the core's rollback savestate
+ * context. */
 struct netplay_core_callbacks
 {
    bool (*run_frame)(void);
    size_t (*serialize_size)(void);
    bool (*serialize)(void *data, size_t size);
    bool (*unserialize)(const void *data, size_t size);
+   void (*reset)(void);
+   void (*set_device)(unsigned port, unsigned device);
+   /* A RETRO_MEMORY_* region, or NULL with *size 0 */
+   void *(*get_memory)(unsigned id, size_t *size);
+   /* The core's memory descriptors, or NULL with *count 0 */
+   const struct retro_memory_descriptor *(*memory_map)(unsigned *count);
+   /* Hold save RAM still while the engine reads or replaces it */
+   void (*lock_memory)(bool locked);
+   const struct retro_system_info *(*system_info)(void);
+   /* Whether the core's states are deterministic enough for rollback,
+    * and whether it can save states at all */
+   bool (*supports_netplay)(void);
+   bool (*supports_savestate)(void);
 };
+
+/* Run the frontend as fast as it can while the engine catches up */
+void netplay_set_catchup(bool enabled);
 
 struct netplay
 {

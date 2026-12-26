@@ -235,12 +235,26 @@ static net_driver_state_t networking_driver_st;
 static bool netplay_retroarch_run_frame(void);
 static bool netplay_retroarch_serialize(void *data, size_t size);
 static bool netplay_retroarch_unserialize(const void *data, size_t size);
+static void netplay_retroarch_set_device(unsigned port, unsigned device);
+static void *netplay_retroarch_get_memory(unsigned id, size_t *size);
+static const struct retro_memory_descriptor *netplay_retroarch_memory_map(
+      unsigned *count);
+static void netplay_retroarch_lock_memory(bool locked);
+static const struct retro_system_info *netplay_retroarch_system_info(void);
 
 static const struct netplay_core_callbacks netplay_retroarch_core = {
    netplay_retroarch_run_frame,
    core_serialize_size_special,
    netplay_retroarch_serialize,
-   netplay_retroarch_unserialize
+   netplay_retroarch_unserialize,
+   core_reset,
+   netplay_retroarch_set_device,
+   netplay_retroarch_get_memory,
+   netplay_retroarch_memory_map,
+   netplay_retroarch_lock_memory,
+   netplay_retroarch_system_info,
+   core_info_current_supports_netplay,
+   core_info_current_supports_savestate
 };
 
 static bool netplay_retroarch_run_frame(void)
@@ -272,6 +286,57 @@ static bool netplay_retroarch_unserialize(const void *data, size_t size)
    info.data       = NULL;
    info.size       = size;
    return core_unserialize_special(&info);
+}
+
+static void netplay_retroarch_set_device(unsigned port, unsigned device)
+{
+   retro_ctx_controller_info_t pad;
+   pad.port   = port;
+   pad.device = device;
+   core_set_controller_port_device(&pad);
+}
+
+static void *netplay_retroarch_get_memory(unsigned id, size_t *size)
+{
+   retro_ctx_memory_info_t info;
+   info.id   = id;
+   info.data = NULL;
+   info.size = 0;
+   core_get_memory(&info);
+   *size     = info.size;
+   return info.data;
+}
+
+static const struct retro_memory_descriptor *netplay_retroarch_memory_map(
+      unsigned *count)
+{
+   const rarch_memory_map_t *mmaps = &runloop_state_get_ptr()->system.mmaps;
+   *count = mmaps->num_descriptors;
+   return mmaps->descriptors;
+}
+
+/* Autosave writes save RAM from its own thread */
+static void netplay_retroarch_lock_memory(bool locked)
+{
+#ifdef HAVE_THREADS
+   if (locked)
+      autosave_lock();
+   else
+      autosave_unlock();
+#else
+   (void)locked;
+#endif
+}
+
+static const struct retro_system_info *netplay_retroarch_system_info(void)
+{
+   return &runloop_state_get_ptr()->system.info;
+}
+
+void netplay_set_catchup(bool enabled)
+{
+   input_driver_set_nonblocking(enabled);
+   driver_set_nonblock_state();
 }
 
 /* RetroArch's log functions take a format but no va_list on every
@@ -1646,7 +1711,7 @@ static bool netplay_handshake_info(netplay_t *netplay,
       struct netplay_connection *connection)
 {
    struct info_buf_s info_buf       = {{0}};
-   struct retro_system_info *system = &runloop_state_get_ptr()->system.info;
+   const struct retro_system_info *system = netplay->core->system_info();
 
    info_buf.cmd[0] = htonl(NETPLAY_CMD_INFO);
    info_buf.cmd[1] = htonl(sizeof(info_buf) - sizeof(info_buf.cmd));
@@ -1748,7 +1813,8 @@ static bool netplay_handshake_sync(netplay_t *netplay,
    /* If we're the server, now we send sync info */
    size_t i;
    uint32_t cmd[4];
-   retro_ctx_memory_info_t mem_info;
+   void *sram;
+   size_t sram_len;
    size_t sram_size    = 0;
    uint32_t client_num = (uint32_t)(connection - netplay->connections + 1);
    if ((netplay->flags & NETPLAY_FLAG_LOCAL_PAUSED) || (netplay->flags & NETPLAY_FLAG_REMOTE_PAUSED))
@@ -1757,15 +1823,9 @@ static bool netplay_handshake_sync(netplay_t *netplay,
    /* send sram unless running with netpacket interface */
    if (netplay->modus != NETPLAY_MODUS_CORE_PACKET_INTERFACE)
    {
-      mem_info.id = RETRO_MEMORY_SAVE_RAM;
-#ifdef HAVE_THREADS
-      autosave_lock();
-#endif
-      core_get_memory(&mem_info);
-      sram_size = mem_info.size;
-#ifdef HAVE_THREADS
-      autosave_unlock();
-#endif
+      netplay->core->lock_memory(true);
+      netplay->core->get_memory(RETRO_MEMORY_SAVE_RAM, &sram_size);
+      netplay->core->lock_memory(false);
    }
 
    /* Send basic sync info */
@@ -1823,24 +1883,17 @@ static bool netplay_handshake_sync(netplay_t *netplay,
    /* And finally, the SRAM */
    if (sram_size)
    {
-      mem_info.id = RETRO_MEMORY_SAVE_RAM;
-#ifdef HAVE_THREADS
-      autosave_lock();
-#endif
-      core_get_memory(&mem_info);
+      netplay->core->lock_memory(true);
+      sram = netplay->core->get_memory(RETRO_MEMORY_SAVE_RAM, &sram_len);
       if (    !netplay_send(&connection->send_packet_buffer,
-               connection->fd, mem_info.data, mem_info.size)
+               connection->fd, sram, sram_len)
             || !netplay_send_flush(&connection->send_packet_buffer,
                connection->fd, false))
       {
-#ifdef HAVE_THREADS
-         autosave_unlock();
-#endif
+         netplay->core->lock_memory(false);
          return false;
       }
-#ifdef HAVE_THREADS
-      autosave_unlock();
-#endif
+      netplay->core->lock_memory(false);
    }
 
    /* Send our settings. */
@@ -2029,7 +2082,7 @@ static bool netplay_handshake_pre_info(netplay_t *netplay,
    ssize_t recvd;
    uint32_t content_crc             = 0;
    int32_t  ping                    = 0;
-   struct retro_system_info *system = &runloop_state_get_ptr()->system.info;
+   const struct retro_system_info *system = netplay->core->system_info();
    const struct netplay_settings *settings             = netplay_settings();
    bool extra_notifications         = settings->extra_notifications;
 
@@ -2206,7 +2259,8 @@ static bool netplay_handshake_pre_sync(netplay_t *netplay,
    ssize_t recvd;
    bool paused;
    char new_nick[NETPLAY_NICK_LEN];
-   retro_ctx_memory_info_t mem_info;
+   void *sram;
+   size_t sram_len = 0;
    const struct netplay_settings *settings = netplay_settings();
 
    RECV(cmd, sizeof(cmd))
@@ -2268,7 +2322,6 @@ static bool netplay_handshake_pre_sync(netplay_t *netplay,
    for (i = 0; i < MAX_INPUT_DEVICES; i++)
    {
       uint32_t device;
-      retro_ctx_controller_info_t pad;
 
       RECV(&device, sizeof(device))
          return false;
@@ -2279,9 +2332,7 @@ static bool netplay_handshake_pre_sync(netplay_t *netplay,
       if ((device & RETRO_DEVICE_MASK) == RETRO_DEVICE_KEYBOARD)
          netplay->flags |= NETPLAY_FLAG_HAVE_UPDOWN_DEVICE;
 
-      pad.port   = (unsigned)i;
-      pad.device = NETPLAY_DEVICE_FOR_CORE(device);
-      core_set_controller_port_device(&pad);
+      netplay->core->set_device((unsigned)i, NETPLAY_DEVICE_FOR_CORE(device));
    }
 
    /* Get the share modes */
@@ -2332,15 +2383,10 @@ static bool netplay_handshake_pre_sync(netplay_t *netplay,
    /* Now check the SRAM, but ignore it when using netpacket interface */
    if (netplay->modus != NETPLAY_MODUS_CORE_PACKET_INTERFACE)
    {
-      mem_info.id = RETRO_MEMORY_SAVE_RAM;
-#ifdef HAVE_THREADS
-      autosave_lock();
-#endif
-      core_get_memory(&mem_info);
-      local_sram_size = (unsigned)mem_info.size;
-#ifdef HAVE_THREADS
-      autosave_unlock();
-#endif
+      netplay->core->lock_memory(true);
+      netplay->core->get_memory(RETRO_MEMORY_SAVE_RAM, &sram_len);
+      local_sram_size = (unsigned)sram_len;
+      netplay->core->lock_memory(false);
    }
 
    remote_sram_size = cmd_size - (2*sizeof(uint32_t)
@@ -2377,15 +2423,12 @@ static bool netplay_handshake_pre_sync(netplay_t *netplay,
          return true;
       }
 
-      mem_info.id = RETRO_MEMORY_SAVE_RAM;
-#ifdef HAVE_THREADS
-      autosave_lock();
-#endif
-      core_get_memory(&mem_info);
-      memcpy(mem_info.data, sram_buf, local_sram_size);
-#ifdef HAVE_THREADS
-      autosave_unlock();
-#endif
+      netplay->core->lock_memory(true);
+
+      sram = netplay->core->get_memory(RETRO_MEMORY_SAVE_RAM, &sram_len);
+      memcpy(sram, sram_buf, local_sram_size);
+
+      netplay->core->lock_memory(false);
 
       free(sram_buf);
    }
@@ -2943,27 +2986,28 @@ static bool netplay_lockstep_fit_state(netplay_t *netplay)
 /* CRC of the memory map's regions: those flagged system RAM, or with
  * none flagged every writable one. Dolphin maps its RAM this way and
  * exposes no RETRO_MEMORY_SYSTEM_RAM. 0 when there is no map. */
-static uint32_t netplay_lockstep_mmap_crc(bool *hashed)
+static uint32_t netplay_lockstep_mmap_crc(netplay_t *netplay, bool *hashed)
 {
-   const rarch_memory_map_t *mmaps = &runloop_state_get_ptr()->system.mmaps;
-   unsigned i;
+   unsigned i, count = 0;
+   const struct retro_memory_descriptor *descs =
+         netplay->core->memory_map(&count);
    uint32_t crc = 0;
    bool flagged = false;
 
    *hashed = false;
-   if (!mmaps->descriptors)
+   if (!descs)
       return 0;
 
-   for (i = 0; i < mmaps->num_descriptors; i++)
+   for (i = 0; i < count; i++)
    {
-      const struct retro_memory_descriptor *d = &mmaps->descriptors[i];
+      const struct retro_memory_descriptor *d = &descs[i];
       if (d->ptr && d->len && (d->flags & RETRO_MEMDESC_SYSTEM_RAM))
          flagged = true;
    }
 
-   for (i = 0; i < mmaps->num_descriptors; i++)
+   for (i = 0; i < count; i++)
    {
-      const struct retro_memory_descriptor *d = &mmaps->descriptors[i];
+      const struct retro_memory_descriptor *d = &descs[i];
       if (     !d->ptr || !d->len
             || (d->flags & RETRO_MEMDESC_CONST)
             || (flagged && !(d->flags & RETRO_MEMDESC_SYSTEM_RAM)))
@@ -2985,20 +3029,18 @@ static bool netplay_lockstep_take_crc(netplay_t *netplay,
 {
    uint32_t crc = 0;
    bool hashed  = false;
-   retro_ctx_memory_info_t mem;
+   size_t ram_size = 0;
+   const void *ram = netplay->core->get_memory(RETRO_MEMORY_SYSTEM_RAM,
+         &ram_size);
 
-   mem.id   = RETRO_MEMORY_SYSTEM_RAM;
-   mem.data = NULL;
-   mem.size = 0;
-
-   if (core_get_memory(&mem) && mem.data && mem.size)
+   if (ram && ram_size)
    {
-      crc    = encoding_crc32(0L, (const uint8_t*)mem.data, mem.size);
+      crc    = encoding_crc32(0L, (const uint8_t*)ram, ram_size);
       hashed = true;
    }
    else
    {
-      crc = netplay_lockstep_mmap_crc(&hashed);
+      crc = netplay_lockstep_mmap_crc(netplay, &hashed);
       if (     !hashed
             &&  netplay->state_size
             && !(netplay->flags & NETPLAY_FLAG_STATE_CRC_UNUSABLE))
@@ -4782,8 +4824,7 @@ static void netplay_sync_input_post_frame(netplay_t *netplay, bool stalled)
       if ((netplay->flags & NETPLAY_FLAG_CATCH_UP))
       {
          netplay->flags &= ~NETPLAY_FLAG_CATCH_UP;
-         input_driver_set_nonblocking(false);
-         driver_set_nonblock_state();
+         netplay_set_catchup(false);
       }
       return;
    }
@@ -4791,7 +4832,7 @@ static void netplay_sync_input_post_frame(netplay_t *netplay, bool stalled)
    /* Reset if it was requested */
    if ((netplay->flags & NETPLAY_FLAG_FORCE_RESET))
    {
-      core_reset();
+      netplay->core->reset();
       netplay->flags &= ~NETPLAY_FLAG_FORCE_RESET;
    }
 
@@ -5007,8 +5048,7 @@ static void netplay_sync_input_post_frame(netplay_t *netplay, bool stalled)
       if (netplay->self_frame_count + 1 >= lo_frame_count)
       {
          netplay->flags &= ~NETPLAY_FLAG_CATCH_UP;
-         input_driver_set_nonblocking(false);
-         driver_set_nonblock_state();
+         netplay_set_catchup(false);
       }
 
    }
@@ -5036,8 +5076,7 @@ static void netplay_sync_input_post_frame(netplay_t *netplay, bool stalled)
                /* We're definitely falling behind! */
                netplay->flags |= NETPLAY_FLAG_CATCH_UP;
                netplay->catch_up_time        = 0;
-               input_driver_set_nonblocking(true);
-               driver_set_nonblock_state();
+               netplay_set_catchup(true);
             }
             else
             {
@@ -5828,12 +5867,9 @@ static void netplay_handle_play_spectate(netplay_t *netplay,
 
                   if (!netplay->device_clients[i])
                   {
-                     retro_ctx_controller_info_t pad;
 
-                     pad.port   = (unsigned)i;
-                     pad.device = NETPLAY_DEVICE_FOR_CORE(
-                           netplay->config_devices[i]);
-                     core_set_controller_port_device(&pad);
+                     netplay->core->set_device((unsigned)i, NETPLAY_DEVICE_FOR_CORE(
+                           netplay->config_devices[i]));
 
                      netplay->device_share_modes[i] = share_mode;
                   }
@@ -5887,14 +5923,11 @@ static void netplay_handle_play_spectate(netplay_t *netplay,
                }
                else
                {
-                  retro_ctx_controller_info_t pad;
 
                   devices    = 1U << i;
 
-                  pad.port   = (unsigned)i;
-                  pad.device = NETPLAY_DEVICE_FOR_CORE(
-                        netplay->config_devices[i]);
-                  core_set_controller_port_device(&pad);
+                  netplay->core->set_device((unsigned)i, NETPLAY_DEVICE_FOR_CORE(
+                        netplay->config_devices[i]));
 
                   netplay->device_share_modes[i] = share_mode;
                }
@@ -8471,8 +8504,8 @@ static bool netplay_wants_lockstep(const struct netplay_settings *settings,
 {
    if (settings->lockstep)
       return true;
-   if (!core_info_current_supports_netplay())
-      return core_info_current_supports_savestate();
+   if (!core->supports_netplay())
+      return core->supports_savestate();
    return core->serialize_size() > NETPLAY_LOCKSTEP_STATE_SIZE;
 }
 
