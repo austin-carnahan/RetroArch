@@ -83,8 +83,6 @@ bool core_run(void)
 }
 
 /* External effects of post-frame; all movie work stays in the real code. */
-void autosave_lock(void) {}
-void autosave_unlock(void) {}
 void input_driver_set_nonblocking(bool value) { (void)value; }
 void driver_set_nonblock_state(void) {}
 void core_reset(void) {}
@@ -120,11 +118,13 @@ static bool netplay_resolve_input(netplay_t *netplay, size_t ptr, bool resim)
 
 static void bsv_net_setup(netplay_t *netplay, unsigned role)
 {
+   static const struct netplay_core_callbacks core = { core_run };
    unsigned i;
    memset(netplay, 0, sizeof(*netplay));
    memset(&networking_driver_st, 0, sizeof(networking_driver_st));
    memset(bsv_remote, 0, sizeof(bsv_remote));
    netplay->buffer_size = 8;
+   netplay->core = &core;
    netplay->buffer = (struct delta_frame*)calloc(8, sizeof(*netplay->buffer));
    for (i = 0; i < 8; i++)
       netplay->buffer[i].state = calloc(1, STATE_SIZE);

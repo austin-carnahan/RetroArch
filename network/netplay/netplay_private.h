@@ -557,6 +557,16 @@ enum netplay_flags
    NETPLAY_FLAG_STATE_CRC_UNUSABLE            = (1 << 17)
 };
 
+/* Core operations on the emulation thread. State callbacks use the core's
+ * rollback savestate context. */
+struct netplay_core_callbacks
+{
+   bool (*run_frame)(void);
+   size_t (*serialize_size)(void);
+   bool (*serialize)(void *data, size_t size);
+   bool (*unserialize)(const void *data, size_t size);
+};
+
 struct netplay
 {
    /* We stall if we're far enough ahead that we
@@ -579,6 +589,7 @@ struct netplay
    retro_time_t next_ping;
 
    struct retro_callbacks cbs;
+   const struct netplay_core_callbacks *core;
 
    /* Compression transcoder */
    struct compression_transcoder compress_nil;
@@ -619,7 +630,7 @@ struct netplay
    size_t packet_buffer_size;
    /* Size of savestates (coremem_size + cheevos_size + headers) */
    size_t state_size;
-   size_t coremem_size; /* core_serialize_special_size() */
+   size_t coremem_size; /* Size of the core payload in a netplay state. */
 #ifdef HAVE_CHEEVOS
    size_t cheevos_size; /* rcheevos_get_serialize_size() */
 #endif

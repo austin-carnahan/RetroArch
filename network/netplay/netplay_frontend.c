@@ -231,6 +231,48 @@ const mitm_server_t netplay_mitm_server_list[NETPLAY_MITM_SERVERS] = {
  * descriptor can be reached. */
 static net_driver_state_t networking_driver_st;
 
+static bool netplay_retroarch_run_frame(void);
+static bool netplay_retroarch_serialize(void *data, size_t size);
+static bool netplay_retroarch_unserialize(const void *data, size_t size);
+
+static const struct netplay_core_callbacks netplay_retroarch_core = {
+   netplay_retroarch_run_frame,
+   core_serialize_size_special,
+   netplay_retroarch_serialize,
+   netplay_retroarch_unserialize
+};
+
+static bool netplay_retroarch_run_frame(void)
+{
+   bool ran;
+#ifdef HAVE_THREADS
+   autosave_lock();
+#endif
+   ran = core_run();
+#ifdef HAVE_THREADS
+   autosave_unlock();
+#endif
+   return ran;
+}
+
+static bool netplay_retroarch_serialize(void *data, size_t size)
+{
+   retro_ctx_serialize_info_t info;
+   info.data_const = NULL;
+   info.data       = data;
+   info.size       = size;
+   return core_serialize_special(&info);
+}
+
+static bool netplay_retroarch_unserialize(const void *data, size_t size)
+{
+   retro_ctx_serialize_info_t info;
+   info.data_const = data;
+   info.data       = NULL;
+   info.size       = size;
+   return core_unserialize_special(&info);
+}
+
 net_driver_state_t *networking_state_get_ptr(void)
 {
    return &networking_driver_st;
@@ -2726,7 +2768,7 @@ static bool netplay_lockstep_wants_crc(netplay_t *netplay,
  * the memory could not be had. */
 static bool netplay_lockstep_fit_state(netplay_t *netplay)
 {
-   size_t coremem = core_serialize_size_special();
+   size_t coremem = netplay->core->serialize_size();
    size_t state_size;
    uint8_t *zbuffer;
 
@@ -4672,13 +4714,7 @@ static void netplay_sync_input_post_frame(netplay_t *netplay, bool stalled)
       {
          netplay->replay_ptr = PREV_PTR(netplay->replay_ptr);
          netplay->replay_frame_count--;
-#ifdef HAVE_THREADS
-         autosave_lock();
-#endif
-         core_run();
-#ifdef HAVE_THREADS
-         autosave_unlock();
-#endif
+         netplay->core->run_frame();
          netplay->replay_ptr = NEXT_PTR(netplay->replay_ptr);
          netplay->replay_frame_count++;
       }
@@ -4742,13 +4778,7 @@ static void netplay_sync_input_post_frame(netplay_t *netplay, bool stalled)
                netplay->replay_frame_count);
 #endif
 
-#ifdef HAVE_THREADS
-         autosave_lock();
-#endif
-         core_run();
-#ifdef HAVE_THREADS
-         autosave_unlock();
-#endif
+         netplay->core->run_frame();
 #ifdef HAVE_BSV_MOVIE
          netplay_bsv_end_frame(netplay, netplay->replay_ptr,
                netplay->replay_frame_count);
@@ -4768,7 +4798,7 @@ static void netplay_sync_input_post_frame(netplay_t *netplay, bool stalled)
             ptr              = &netplay->buffer[netplay->replay_ptr];
             serial_info.data = ptr->state;
             memset(serial_info.data, 0, serial_info.size);
-            core_serialize_special(&serial_info);
+            netplay->core->serialize(serial_info.data, serial_info.size);
 
             RARCH_LOG("POST %u: %X\n", netplay->replay_frame_count-1, netplay->state_size ? netplay_delta_frame_crc(netplay, ptr) : 0);
          }
@@ -8078,7 +8108,7 @@ static bool netplay_init_serialization(netplay_t *netplay)
    }
    else
    {
-      size_t info_size = core_serialize_size_special();
+      size_t info_size = netplay->core->serialize_size();
       if (!info_size)
          return false;
 
@@ -8132,8 +8162,6 @@ static bool netplay_init_serialization(netplay_t *netplay)
  */
 static bool netplay_try_init_serialization(netplay_t *netplay)
 {
-   retro_ctx_serialize_info_t serial_info;
-
    if (netplay->state_size)
       return true;
 
@@ -8141,10 +8169,8 @@ static bool netplay_try_init_serialization(netplay_t *netplay)
       return false;
 
    /* Check if we can actually save. */
-   serial_info.data_const = NULL;
-   serial_info.data       = netplay->buffer[netplay->run_ptr].state;
-   serial_info.size       = netplay->coremem_size;
-   if (!core_serialize_special(&serial_info))
+   if (!netplay->core->serialize(netplay->buffer[netplay->run_ptr].state,
+            netplay->coremem_size))
       return false;
 
    /* Once initialized, we no longer exhibit this quirk. */
@@ -8174,13 +8200,7 @@ bool netplay_wait_and_init_serialization(netplay_t *netplay)
       if (netplay_try_init_serialization(netplay))
          return true;
 
-#if defined(HAVE_THREADS)
-      autosave_lock();
-#endif
-      core_run();
-#if defined(HAVE_THREADS)
-      autosave_unlock();
-#endif
+      netplay->core->run_frame();
    }
 
    return false;
@@ -8291,6 +8311,7 @@ static void netplay_free(netplay_t *netplay)
  * @mitm_session         : Session id for MITM/tunnel.
  * @check_frames         : Frequency with which to check CRCs.
  * @cb                   : Libretro callbacks.
+ * @core                 : Core callbacks valid for the session.
  * @nat_traversal        : If true, attempt NAT traversal.
  * @nick                 : Nickname of user.
  * @quirks               : Netplay quirks required for this session.
@@ -8303,18 +8324,20 @@ static void netplay_free(netplay_t *netplay)
 /* Lockstep, asked for or where rollback cannot go: a core whose
  * states load but not deterministically enough to rewind on, or one
  * whose state is too large to keep one per buffered frame */
-static bool netplay_wants_lockstep(const settings_t *settings)
+static bool netplay_wants_lockstep(const settings_t *settings,
+      const struct netplay_core_callbacks *core)
 {
    if (settings->bools.netplay_lockstep)
       return true;
    if (!core_info_current_supports_netplay())
       return core_info_current_supports_savestate();
-   return core_serialize_size_special() > NETPLAY_LOCKSTEP_STATE_SIZE;
+   return core->serialize_size() > NETPLAY_LOCKSTEP_STATE_SIZE;
 }
 
 static netplay_t *netplay_new(const char *server, const char *mitm,
       uint16_t port, const char *mitm_session,
       uint32_t check_frames, const struct retro_callbacks *cb,
+      const struct netplay_core_callbacks *core,
       bool nat_traversal, const char *nick, uint32_t quirks,
       enum netplay_modus modus)
 {
@@ -8329,12 +8352,13 @@ static netplay_t *netplay_new(const char *server, const char *mitm,
       netplay->flags &= ~NETPLAY_FLAG_IS_SERVER;
    netplay->check_frames     = check_frames;
    netplay->cbs              = *cb;
+   netplay->core             = core;
    netplay->quirks           = quirks;
    netplay->modus            = modus;
    netplay->flags |= NETPLAY_FLAG_CRCS_VALID;
    /* Our own choice: a lockstep peer plays with a rollback one */
    if (     modus == NETPLAY_MODUS_INPUT_FRAME_SYNC
-         && netplay_wants_lockstep(config_get_ptr()))
+         && netplay_wants_lockstep(config_get_ptr(), core))
       netplay->flags |= NETPLAY_FLAG_LOCKSTEP;
    netplay->listen_fd        = -1;
    netplay->next_announce    = -1;
@@ -8695,7 +8719,8 @@ static void netplay_core_reset(netplay_t *netplay)
    }
 }
 
-static bool netplay_process_savestate1(retro_ctx_serialize_info_t* serial_info)
+static bool netplay_process_savestate1(netplay_t *netplay,
+      retro_ctx_serialize_info_t *serial_info)
 {
 #ifdef HAVE_CHEEVOS
    const settings_t* settings = config_get_ptr();
@@ -8732,10 +8757,7 @@ static bool netplay_process_savestate1(retro_ctx_serialize_info_t* serial_info)
 
       if (memcmp(marker, NETPLAYSTATE_MEM_BLOCK, 4) == 0)
       {
-         retro_ctx_serialize_info_t serial_info;
-         serial_info.data_const = (void*)input;
-         serial_info.size       = block_size;
-         if (!core_unserialize_special(&serial_info))
+         if (!netplay->core->unserialize(input, block_size))
             return false;
 
          seen_core = true;
@@ -8795,13 +8817,14 @@ static bool netplay_process_savestate(netplay_t* netplay, retro_ctx_serialize_in
    if (memcmp(serial_info->data_const, "NETPLAY", 7) != 0)
    {
       serial_info->size = netplay->coremem_size;
-      return core_unserialize_special(serial_info);
+      return netplay->core->unserialize(serial_info->data_const,
+            serial_info->size);
    }
 
    switch (((uint8_t*)serial_info->data_const)[7])
    {
       case 1:
-         return netplay_process_savestate1(serial_info);
+         return netplay_process_savestate1(netplay, serial_info);
 
       default:
          return false;
@@ -8825,7 +8848,7 @@ static bool netplay_build_savestate(netplay_t* netplay, retro_ctx_serialize_info
    /* capture the core state */
    serial_info->data = output;
    serial_info->size = netplay->coremem_size;
-   if (!core_serialize_special(serial_info))
+   if (!netplay->core->serialize(serial_info->data, serial_info->size))
       return false;
 
    output += CONTENT_ALIGN_SIZE(netplay->coremem_size);
@@ -10632,7 +10655,7 @@ bool init_netplay(const char *server, unsigned port, const char *mitm_session)
 
    /* Rollback rewinds on savestates, so they must be deterministic;
     * lockstep loads one only to join or resync */
-   if ((!(netplay_wants_lockstep(settings)
+   if ((!(netplay_wants_lockstep(settings, &netplay_retroarch_core)
             ? core_info_current_supports_savestate()
             : core_info_current_supports_netplay())
          || serialization_quirks & (RETRO_SERIALIZATION_QUIRK_INCOMPLETE
@@ -10728,6 +10751,7 @@ bool init_netplay(const char *server, unsigned port, const char *mitm_session)
       server, mitm, port, mitm_session,
       settings->ints.netplay_check_frames,
       &cbs,
+      &netplay_retroarch_core,
       settings->bools.netplay_nat_traversal,
 #ifdef HAVE_DISCORD
       !string_is_empty(discord_get_own_username()) ? discord_get_own_username()
@@ -11360,7 +11384,7 @@ bool netplay_driver_ctl(enum rarch_netplay_ctl_state state, void *data)
       case RARCH_NETPLAY_CTL_USE_LOCKSTEP:
          ret =     !net_st->core_netpacket_interface
                &&  (content_get_flags() & CONTENT_ST_FLAG_IS_INITED)
-               &&  netplay_wants_lockstep(config_get_ptr());
+               &&  netplay_wants_lockstep(config_get_ptr(), &netplay_retroarch_core);
          break;
 
       case RARCH_NETPLAY_CTL_ALLOW_TIMESKIP:
