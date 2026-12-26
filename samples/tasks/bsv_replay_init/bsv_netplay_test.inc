@@ -5,6 +5,7 @@
  * movie input staging, confirmation, writing and offline reading are real. */
 #include <features/features_cpu.h>
 #include <math/float_minmax.h>
+#include "../../../network/netplay/netplay.h"
 #include "../../../network/netplay/netplay_private.h"
 #include "../../../tasks/tasks_internal.h"
 
