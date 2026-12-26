@@ -7375,7 +7375,7 @@ netplay_t *netplay_new(const char *server, const char *mitm,
       netplay->flags &= ~NETPLAY_FLAG_ANALOG_JOYPADS;
       for (i = 0; i < MAX_INPUT_DEVICES; i++)
       {
-         uint32_t device = input_config_get_device(i);
+         uint32_t device = netplay_input_device(i);
 
          if (     settings->analog_joypads
                && (device & RETRO_DEVICE_MASK) == RETRO_DEVICE_JOYPAD)

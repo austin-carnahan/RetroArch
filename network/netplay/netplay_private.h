@@ -766,6 +766,9 @@ void netplay_show_chat(netplay_t *netplay, const char *nick,
 /* Run the frontend as fast as it can while the engine catches up */
 void netplay_set_catchup(bool enabled);
 
+/* The RETRO_DEVICE_* the frontend has set for input @port */
+unsigned netplay_input_device(unsigned port);
+
 /* The server wants a password. Collect one, now or later, and pass it to
  * netplay_send_password(); false ends the handshake. */
 bool netplay_request_password(netplay_t *netplay);

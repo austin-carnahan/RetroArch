@@ -2301,6 +2301,11 @@ static void netplay_retroarch_password_entered(void *userdata,
 }
 #endif
 
+unsigned netplay_input_device(unsigned port)
+{
+   return input_config_get_device(port);
+}
+
 /* The server wants a password: ask for it in the menu.  Without a menu
  * the handshake goes on without one. */
 bool netplay_request_password(netplay_t *netplay)
