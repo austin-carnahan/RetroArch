@@ -1285,16 +1285,14 @@ bool init_netplay_deferred(const char *server, unsigned port, const char *mitm_s
    return true;
 }
 
-/**
- * input_poll_net
- * @netplay              : pointer to netplay object
- *
- * Poll the network if necessary.
- */
-void input_poll_net(netplay_t *netplay)
+bool netplay_input_blocked(void)
 {
-   if (!netplay_should_skip(netplay))
-      netplay_poll(netplay, input_driver_libretro_input_blocked());
+   return input_driver_libretro_input_blocked();
+}
+
+void netplay_ended(void)
+{
+   deinit_netplay();
 }
 
 /* Netplay polling callbacks */

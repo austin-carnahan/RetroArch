@@ -3600,6 +3600,18 @@ static struct netplay_connection *allocate_connection(netplay_t *netplay)
 }
 
 /**
+ * input_poll_net
+ * @netplay              : pointer to netplay object
+ *
+ * Poll the network if necessary.
+ */
+static void input_poll_net(netplay_t *netplay)
+{
+   if (!netplay_should_skip(netplay))
+      netplay_poll(netplay, netplay_input_blocked());
+}
+
+/**
  * netplay_sync_pre_frame
  * @netplay              : pointer to netplay object
  *
@@ -8628,7 +8640,7 @@ void netplay_disconnect(netplay_t *netplay)
    for (i = 0; i < netplay->connections_size; i++)
       netplay_hangup(netplay, &netplay->connections[i]);
 
-   deinit_netplay();
+   netplay_ended();
 
 #ifdef HAVE_PRESENCE
    {

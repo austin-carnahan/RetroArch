@@ -776,6 +776,14 @@ netplay_t *netplay_current(void);
  * hash it with the protocol version and warn when theirs differs. */
 const char *netplay_frontend_version(void);
 
+/* Whether the frontend is holding the core's input back, as while a
+ * hotkey is held */
+bool netplay_input_blocked(void);
+
+/* Every connection has hung up: tear the session down. This may free
+ * the netplay_t the engine was using. */
+void netplay_ended(void);
+
 /* The RETRO_DEVICE_* the frontend has set for input @port */
 unsigned netplay_input_device(unsigned port);
 
@@ -1037,18 +1045,6 @@ void netplay_recv_flush(struct socket_buffer *sbuf);
 bool netplay_delta_frame_ready(netplay_t *netplay,
       struct delta_frame *delta,
       uint32_t frame);
-
-/***************************************************************
- * NETPLAY-FRONTEND.C
- **************************************************************/
-
-/**
- * input_poll_net
- * @netplay              : pointer to netplay object
- *
- * Poll the network if necessary.
- */
-void input_poll_net(netplay_t *netplay);
 
 /***************************************************************
  * NETPLAY-INIT.C
