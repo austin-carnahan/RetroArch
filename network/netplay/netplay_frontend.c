@@ -102,7 +102,7 @@
  * that should be exclusive to one modus */
 #include <assert.h>
 #include <compat/strl.h>
-#define NETPLAY_ASSERT_MODUS(m) assert(networking_driver_st.data->modus==(m));
+#define NETPLAY_ASSERT_MODUS(m) assert(netplay_current()->modus==(m));
 #else
 #define NETPLAY_ASSERT_MODUS(m)
 #endif
@@ -142,25 +142,11 @@ struct vote_count
    uint16_t votes[32];
 };
 
-const mitm_server_t netplay_mitm_server_list[NETPLAY_MITM_SERVERS] = {
-   { "nyc",       MENU_ENUM_LABEL_VALUE_NETPLAY_MITM_SERVER_LOCATION_1 },
-   { "madrid",    MENU_ENUM_LABEL_VALUE_NETPLAY_MITM_SERVER_LOCATION_2 },
-   { "saopaulo",  MENU_ENUM_LABEL_VALUE_NETPLAY_MITM_SERVER_LOCATION_3 },
-   { "singapore", MENU_ENUM_LABEL_VALUE_NETPLAY_MITM_SERVER_LOCATION_4 },
-   { "custom",    MENU_ENUM_LABEL_VALUE_NETPLAY_MITM_SERVER_LOCATION_CUSTOM }
-};
-
-/* NOTE: zero-initialised, so both discovery sockets start out as fd 0
- * rather than as -1.  Every '>= 0' guard in this file therefore reads
- * as 'valid' before the first init, and deinit_netplay_discovery()
- * would close descriptor 0 - stdin.  Fixed up in
- * netplay_discovery_state_init() below, which runs before either
- * descriptor can be reached. */
-net_driver_state_t networking_driver_st;
-
-net_driver_state_t *networking_state_get_ptr(void)
+/* The core's netpacket interface, or NULL if it has none */
+static const struct retro_netpacket_callback *netplay_netpacket(
+      netplay_t *netplay)
 {
-   return &networking_driver_st;
+   return netplay->core->netpacket ? netplay->core->netpacket() : NULL;
 }
 
 static bool netplay_build_savestate(netplay_t* netplay, retro_ctx_serialize_info_t* serial_info, bool force_capture_achievements);
@@ -754,11 +740,11 @@ static bool netplay_handshake_info(netplay_t *netplay,
 
    /* When using the netpacket interface, the core can override the version
     * with a custom string so multiple core versions can stay compatible. */
-   if (networking_driver_st.core_netpacket_interface &&
-         networking_driver_st.core_netpacket_interface->protocol_version)
+   if (netplay_netpacket(netplay) &&
+         netplay_netpacket(netplay)->protocol_version)
    {
       strlcpy(info_buf.core_version,
-            networking_driver_st.core_netpacket_interface->protocol_version,
+            netplay_netpacket(netplay)->protocol_version,
             sizeof(info_buf.core_version));
    }
 
@@ -1172,11 +1158,11 @@ static bool netplay_handshake_pre_info(netplay_t *netplay,
 
       /* When using the netpacket interface, the core can override the version
        * with a custom string so multiple core versions can stay compatible. */
-      if (networking_driver_st.core_netpacket_interface &&
-            networking_driver_st.core_netpacket_interface->protocol_version)
+      if (netplay_netpacket(netplay) &&
+            netplay_netpacket(netplay)->protocol_version)
       {
          my_core_version =
-               networking_driver_st.core_netpacket_interface->protocol_version;
+               netplay_netpacket(netplay)->protocol_version;
       }
 
       STRING_SAFE(info_buf.core_version, sizeof(info_buf.core_version));
@@ -1481,9 +1467,9 @@ static bool netplay_handshake_pre_sync(netplay_t *netplay,
    netplay->next_ping = cpu_features_get_time_usec() + NETPLAY_PING_AFTER;
 
    /* Tell a core that uses the netpacket interface that the client is ready */
-   if (networking_driver_st.core_netpacket_interface &&
-         networking_driver_st.core_netpacket_interface->start)
-      networking_driver_st.core_netpacket_interface->start(
+   if (netplay_netpacket(netplay) &&
+         netplay_netpacket(netplay)->start)
+      netplay_netpacket(netplay)->start(
             (uint16_t)netplay->self_client_num,
             netplay_netpacket_send_cb, netplay_netpacket_poll_receive_cb);
 
@@ -4250,10 +4236,10 @@ static void netplay_hangup(netplay_t *netplay,
 #endif
    }
 
-   if (networking_driver_st.core_netpacket_interface
+   if (netplay_netpacket(netplay)
          && was_playing && (netplay->flags & NETPLAY_FLAG_IS_SERVER)
-         && networking_driver_st.core_netpacket_interface->disconnected)
-      networking_driver_st.core_netpacket_interface->disconnected
+         && netplay_netpacket(netplay)->disconnected)
+      netplay_netpacket(netplay)->disconnected
             ((uint16_t)(connection - netplay->connections + 1));
 
    netplay_log(NETPLAY_LOG_INFO, "[Netplay] %s\n", _msg);
@@ -4999,9 +4985,9 @@ static void netplay_handle_play_spectate(netplay_t *netplay,
 
                payload.mode = htonl(mode | NETPLAY_CMD_MODE_BIT_YOU);
 
-               if (networking_driver_st.core_netpacket_interface
-                   && networking_driver_st.core_netpacket_interface->connected
-                   && !networking_driver_st.core_netpacket_interface->connected(
+               if (netplay_netpacket(netplay)
+                   && netplay_netpacket(netplay)->connected
+                   && !netplay_netpacket(netplay)->connected(
                          (uint16_t)(connection - netplay->connections + 1)))
                {
                   /* core wants us to drop this new client */
@@ -6364,7 +6350,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
             void* buf = netplay->zbuffer;
             NETPLAY_ASSERT_MODUS(NETPLAY_MODUS_CORE_PACKET_INTERFACE);
 
-            if (!networking_driver_st.core_netpacket_interface)
+            if (!netplay_netpacket(netplay))
             {
                netplay_log(NETPLAY_LOG_ERROR, "[Netplay] NETPLAY_CMD_NETPACKET while core netpacket interface is not set.\n");
                return netplay_cmd_nak(netplay, connection);
@@ -6398,8 +6384,8 @@ static bool netplay_get_cmd(netplay_t *netplay,
             {
                /* packets arriving at a client are always meant for us
                 * pkt_client_id contains the original sender of the packet */
-               if (networking_driver_st.core_netpacket_interface->receive)
-                  networking_driver_st.core_netpacket_interface->receive
+               if (netplay_netpacket(netplay)->receive)
+                  netplay_netpacket(netplay)->receive
                      (buf, cmd_size, (uint16_t)pkt_client_id);
             }
             else
@@ -6411,8 +6397,8 @@ static bool netplay_get_cmd(netplay_t *netplay,
                /* check if this is a packet for the host
                 * pkt_client_id designates the recipient of the packet */
                if ((broadcast || pkt_client_id == 0)
-                     && networking_driver_st.core_netpacket_interface->receive)
-                  networking_driver_st.core_netpacket_interface->receive
+                     && netplay_netpacket(netplay)->receive)
+                  netplay_netpacket(netplay)->receive
                      (buf, cmd_size, incoming_client_id);
 
                if (broadcast)
@@ -8231,10 +8217,10 @@ bool netplay_poll(netplay_t *netplay, bool block_libretro_input)
       /* Read netplay input. */
       netplay_poll_net_input(netplay);
 
-      if (networking_driver_st.core_netpacket_interface
-            && networking_driver_st.core_netpacket_interface->poll
+      if (netplay_netpacket(netplay)
+            && netplay_netpacket(netplay)->poll
             && netplay->self_mode == NETPLAY_CONNECTION_PLAYING)
-         networking_driver_st.core_netpacket_interface->poll();
+         netplay_netpacket(netplay)->poll();
       return true;
    }
 
@@ -8602,24 +8588,21 @@ bool netplay_should_skip(netplay_t *netplay)
 void video_frame_net(const void *data, unsigned width,
       unsigned height, size_t pitch)
 {
-   net_driver_state_t *net_st  = &networking_driver_st;
-   netplay_t          *netplay = net_st->data;
+   netplay_t *netplay = netplay_current();
    if (!netplay_should_skip(netplay))
       netplay->cbs.frame_cb(data, width, height, pitch);
 }
 
 void audio_sample_net(int16_t left, int16_t right)
 {
-   net_driver_state_t *net_st  = &networking_driver_st;
-   netplay_t          *netplay = net_st->data;
+   netplay_t *netplay = netplay_current();
    if (!netplay_should_skip(netplay) && !netplay->stall)
       netplay->cbs.sample_cb(left, right);
 }
 
 size_t audio_sample_batch_net(const int16_t *data, size_t frames)
 {
-   net_driver_state_t *net_st  = &networking_driver_st;
-   netplay_t          *netplay = net_st->data;
+   netplay_t *netplay = netplay_current();
    if (!netplay_should_skip(netplay) && !netplay->stall)
       return netplay->cbs.sample_batch_cb(data, frames);
    return frames;
@@ -8629,16 +8612,14 @@ size_t audio_sample_batch_net(const int16_t *data, size_t frames)
  * above, asked from inside the entry the core holds by pointer. */
 bool audio_float_gate_net(void)
 {
-   net_driver_state_t *net_st  = &networking_driver_st;
-   netplay_t          *netplay = net_st->data;
+   netplay_t *netplay = netplay_current();
    return netplay_should_skip(netplay) || netplay->stall;
 }
 
 int16_t input_state_net(unsigned port, unsigned device,
       unsigned idx, unsigned id)
 {
-   net_driver_state_t *net_st  = &networking_driver_st;
-   netplay_t          *netplay = net_st->data;
+   netplay_t *netplay = netplay_current();
    if (netplay)
    {
       if (netplay_is_alive(netplay))
@@ -8980,8 +8961,7 @@ static void netplay_send_cmd_netpacket(netplay_t *netplay, size_t conn_idx,
 void RETRO_CALLCONV netplay_netpacket_send_cb(int flags,
       const void* buf, size_t len, uint16_t client_id)
 {
-   net_driver_state_t *net_st = &networking_driver_st;
-   netplay_t *netplay         = net_st->data;
+   netplay_t *netplay = netplay_current();
    if (!netplay) return;
 
    if (buf && len)
@@ -9014,8 +8994,7 @@ void RETRO_CALLCONV netplay_netpacket_send_cb(int flags,
 
 void RETRO_CALLCONV netplay_netpacket_poll_receive_cb(void)
 {
-   net_driver_state_t *net_st = &networking_driver_st;
-   netplay_t *netplay         = net_st->data;
+   netplay_t *netplay = netplay_current();
    if (!netplay) return;
 
    netplay_poll_net_input(netplay);
@@ -9030,8 +9009,7 @@ bool netplay_netpacket_wait(int timeout_ms)
    struct timeval tv;
    int fd_max                 = -1;
 #endif
-   net_driver_state_t *net_st = &networking_driver_st;
-   netplay_t *netplay         = net_st->data;
+   netplay_t *netplay = netplay_current();
    unsigned count             = 0;
    size_t i;
 

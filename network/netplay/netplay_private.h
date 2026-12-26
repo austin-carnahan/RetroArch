@@ -757,6 +757,8 @@ struct netplay_core_callbacks
     * and whether it can save states at all */
    bool (*supports_netplay)(void);
    bool (*supports_savestate)(void);
+   /* The core's netpacket interface, or NULL if it has none */
+   const struct retro_netpacket_callback *(*netpacket)(void);
 };
 
 /* Show a chat line from @nick */
@@ -765,6 +767,10 @@ void netplay_show_chat(netplay_t *netplay, const char *nick,
 
 /* Run the frontend as fast as it can while the engine catches up */
 void netplay_set_catchup(bool enabled);
+
+/* The session the core's callbacks belong to, or NULL. Libretro
+ * callbacks carry no context, so there is one session at a time. */
+netplay_t *netplay_current(void);
 
 /* The RETRO_DEVICE_* the frontend has set for input @port */
 unsigned netplay_input_device(unsigned port);

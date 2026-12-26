@@ -102,6 +102,27 @@
 
 #include "netplay_private.h"
 
+const mitm_server_t netplay_mitm_server_list[NETPLAY_MITM_SERVERS] = {
+   { "nyc",       MENU_ENUM_LABEL_VALUE_NETPLAY_MITM_SERVER_LOCATION_1 },
+   { "madrid",    MENU_ENUM_LABEL_VALUE_NETPLAY_MITM_SERVER_LOCATION_2 },
+   { "saopaulo",  MENU_ENUM_LABEL_VALUE_NETPLAY_MITM_SERVER_LOCATION_3 },
+   { "singapore", MENU_ENUM_LABEL_VALUE_NETPLAY_MITM_SERVER_LOCATION_4 },
+   { "custom",    MENU_ENUM_LABEL_VALUE_NETPLAY_MITM_SERVER_LOCATION_CUSTOM }
+};
+
+/* NOTE: zero-initialised, so both discovery sockets start out as fd 0
+ * rather than as -1.  Every '>= 0' guard in this file therefore reads
+ * as 'valid' before the first init, and deinit_netplay_discovery()
+ * would close descriptor 0 - stdin.  Fixed up in
+ * netplay_discovery_state_init() below, which runs before either
+ * descriptor can be reached. */
+net_driver_state_t networking_driver_st;
+
+net_driver_state_t *networking_state_get_ptr(void)
+{
+   return &networking_driver_st;
+}
+
 static bool netplay_retroarch_run_frame(void);
 static bool netplay_retroarch_serialize(void *data, size_t size);
 static bool netplay_retroarch_unserialize(const void *data, size_t size);
@@ -111,6 +132,7 @@ static const struct retro_memory_descriptor *netplay_retroarch_memory_map(
       unsigned *count);
 static void netplay_retroarch_lock_memory(bool locked);
 static const struct retro_system_info *netplay_retroarch_system_info(void);
+static const struct retro_netpacket_callback *netplay_retroarch_netpacket(void);
 
 static const struct netplay_core_callbacks netplay_retroarch_core = {
    netplay_retroarch_run_frame,
@@ -124,8 +146,19 @@ static const struct netplay_core_callbacks netplay_retroarch_core = {
    netplay_retroarch_lock_memory,
    netplay_retroarch_system_info,
    core_info_current_supports_netplay,
-   core_info_current_supports_savestate
+   core_info_current_supports_savestate,
+   netplay_retroarch_netpacket
 };
+
+static const struct retro_netpacket_callback *netplay_retroarch_netpacket(void)
+{
+   return networking_driver_st.core_netpacket_interface;
+}
+
+netplay_t *netplay_current(void)
+{
+   return networking_driver_st.data;
+}
 
 static bool netplay_retroarch_run_frame(void)
 {
