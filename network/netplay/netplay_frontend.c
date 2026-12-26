@@ -49,48 +49,24 @@
 #include <net/net_ifinfo.h>
 #endif
 
-#include "../../autosave.h"
-#include "../../configuration.h"
-#include "../../audio/audio_driver.h"
-#include "../../command.h"
-#include "../../content.h"
-#include "../../core.h"
-#include "../../driver.h"
-#include "../../file_path_special.h"
-#include "../../paths.h"
-#include "../../retroarch.h"
-#include "../../version.h"
-#include "../../verbosity.h"
-
-#include "../../tasks/tasks_internal.h"
-#include "../../input/input_driver.h"
-#ifdef HAVE_BSV_MOVIE
-#include "../../input/bsv/bsvmovie.h"
-#endif
-
 #ifdef HAVE_CRYPTO
 #include <crypto/crypto.h>
 #include <crypto/kdf.h>
 #endif
 
-#ifdef HAVE_MENU
-#include "../../menu/menu_input.h"
-#include "../../menu/menu_driver.h"
-#endif
-
-#ifdef HAVE_GFX_WIDGETS
-#include "../../gfx/gfx_widgets.h"
+/* RetroArch's own features, which other frontends build without */
+#ifdef HAVE_BSV_MOVIE
+#include "../../core.h"
+#include "../../input/bsv/bsvmovie.h"
 #endif
 
 #ifdef HAVE_PRESENCE
+#include "../../command.h"
 #include "../presence.h"
 #endif
 
-#ifdef HAVE_DISCORD
-#include "../discord.h"
-#endif
-
 #ifdef HAVE_CHEEVOS
+#include "../../runloop.h"
 #include "../cheevos/cheevos.h"
 #endif
 
