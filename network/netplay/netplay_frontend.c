@@ -303,6 +303,99 @@ void netplay_log(enum netplay_log_level level, const char *fmt, ...)
    }
 }
 
+const char *netplay_msg_str(enum netplay_msg msg)
+{
+   switch (msg)
+   {
+      case NETPLAY_MSG_CONNECTED_TO:
+         return msg_hash_to_str(MSG_CONNECTED_TO);
+      case NETPLAY_MSG_CONNECTION_SLOT:
+         return msg_hash_to_str(MSG_CONNECTION_SLOT);
+      case NETPLAY_MSG_FAILED_TO_CONNECT_TO_CLIENT:
+         return msg_hash_to_str(MSG_FAILED_TO_CONNECT_TO_CLIENT);
+      case NETPLAY_MSG_FAILED_TO_CONNECT_TO_HOST:
+         return msg_hash_to_str(MSG_FAILED_TO_CONNECT_TO_HOST);
+      case NETPLAY_MSG_FAILED_TO_GET_NICKNAME_FROM_CLIENT:
+         return msg_hash_to_str(MSG_FAILED_TO_GET_NICKNAME_FROM_CLIENT);
+      case NETPLAY_MSG_FAILED_TO_RECEIVE_HEADER_FROM_CLIENT:
+         return msg_hash_to_str(MSG_FAILED_TO_RECEIVE_HEADER_FROM_CLIENT);
+      case NETPLAY_MSG_FAILED_TO_RECEIVE_HEADER_FROM_HOST:
+         return msg_hash_to_str(MSG_FAILED_TO_RECEIVE_HEADER_FROM_HOST);
+      case NETPLAY_MSG_FAILED_TO_RECEIVE_NICKNAME_FROM_HOST:
+         return msg_hash_to_str(MSG_FAILED_TO_RECEIVE_NICKNAME_FROM_HOST);
+      case NETPLAY_MSG_FAILED_TO_RECEIVE_SRAM_DATA_FROM_HOST:
+         return msg_hash_to_str(MSG_FAILED_TO_RECEIVE_SRAM_DATA_FROM_HOST);
+      case NETPLAY_MSG_GOT_CONNECTION_FROM:
+         return msg_hash_to_str(MSG_GOT_CONNECTION_FROM);
+      case NETPLAY_MSG_BANNED:
+         return msg_hash_to_str(MSG_NETPLAY_BANNED);
+      case NETPLAY_MSG_CANNOT_PLAY:
+         return msg_hash_to_str(MSG_NETPLAY_CANNOT_PLAY);
+      case NETPLAY_MSG_CANNOT_PLAY_NOT_AVAILABLE:
+         return msg_hash_to_str(MSG_NETPLAY_CANNOT_PLAY_NOT_AVAILABLE);
+      case NETPLAY_MSG_CANNOT_PLAY_NO_SLOTS:
+         return msg_hash_to_str(MSG_NETPLAY_CANNOT_PLAY_NO_SLOTS);
+      case NETPLAY_MSG_CANNOT_PLAY_UNPRIVILEGED:
+         return msg_hash_to_str(MSG_NETPLAY_CANNOT_PLAY_UNPRIVILEGED);
+      case NETPLAY_MSG_CHANGED_NICK:
+         return msg_hash_to_str(MSG_NETPLAY_CHANGED_NICK);
+      case NETPLAY_MSG_CLIENT_HANGUP:
+         return msg_hash_to_str(MSG_NETPLAY_CLIENT_HANGUP);
+      case NETPLAY_MSG_DIFFERENT_CORES:
+         return msg_hash_to_str(MSG_NETPLAY_DIFFERENT_CORES);
+      case NETPLAY_MSG_DIFFERENT_VERSIONS:
+         return msg_hash_to_str(MSG_NETPLAY_DIFFERENT_VERSIONS);
+      case NETPLAY_MSG_ENDIAN_DEPENDENT:
+         return msg_hash_to_str(MSG_NETPLAY_ENDIAN_DEPENDENT);
+      case NETPLAY_MSG_HOST_FULL:
+         return msg_hash_to_str(MSG_NETPLAY_HOST_FULL);
+      case NETPLAY_MSG_INCORRECT_PASSWORD:
+         return msg_hash_to_str(MSG_NETPLAY_INCORRECT_PASSWORD);
+      case NETPLAY_MSG_NOT_RETROARCH:
+         return msg_hash_to_str(MSG_NETPLAY_NOT_RETROARCH);
+      case NETPLAY_MSG_OUT_OF_DATE:
+         return msg_hash_to_str(MSG_NETPLAY_OUT_OF_DATE);
+      case NETPLAY_MSG_PEER_PAUSED:
+         return msg_hash_to_str(MSG_NETPLAY_PEER_PAUSED);
+      case NETPLAY_MSG_PLATFORM_DEPENDENT:
+         return msg_hash_to_str(MSG_NETPLAY_PLATFORM_DEPENDENT);
+      case NETPLAY_MSG_PLAYER_S_LEFT:
+         return msg_hash_to_str(MSG_NETPLAY_PLAYER_S_LEFT);
+      case NETPLAY_MSG_SERVER_HANGUP:
+         return msg_hash_to_str(MSG_NETPLAY_SERVER_HANGUP);
+      case NETPLAY_MSG_SERVER_NAMED_HANGUP:
+         return msg_hash_to_str(MSG_NETPLAY_SERVER_NAMED_HANGUP);
+      case NETPLAY_MSG_S_HAS_JOINED_AS_PLAYER_N:
+         return msg_hash_to_str(MSG_NETPLAY_S_HAS_JOINED_AS_PLAYER_N);
+      case NETPLAY_MSG_S_HAS_JOINED_WITH_INPUT_DEVICES_S:
+         return msg_hash_to_str(MSG_NETPLAY_S_HAS_JOINED_WITH_INPUT_DEVICES_S);
+      case NETPLAY_MSG_YOU_HAVE_JOINED_AS_PLAYER_N:
+         return msg_hash_to_str(MSG_NETPLAY_YOU_HAVE_JOINED_AS_PLAYER_N);
+      case NETPLAY_MSG_YOU_HAVE_JOINED_WITH_INPUT_DEVICES_S:
+         return msg_hash_to_str(MSG_NETPLAY_YOU_HAVE_JOINED_WITH_INPUT_DEVICES_S);
+      case NETPLAY_MSG_YOU_HAVE_LEFT_THE_GAME:
+         return msg_hash_to_str(MSG_NETPLAY_YOU_HAVE_LEFT_THE_GAME);
+      case NETPLAY_MSG_PING_TOO_HIGH:
+         return msg_hash_to_str(MSG_PING_TOO_HIGH);
+      case NETPLAY_MSG_UNKNOWN_NETPLAY_COMMAND_RECEIVED:
+         return msg_hash_to_str(MSG_UNKNOWN_NETPLAY_COMMAND_RECEIVED);
+   }
+   return "";
+}
+
+void netplay_notice(enum netplay_notice_kind kind, const char *text, size_t len)
+{
+   enum message_queue_category category = MESSAGE_QUEUE_CATEGORY_INFO;
+
+   if (kind == NETPLAY_NOTICE_WARNING)
+      category = MESSAGE_QUEUE_CATEGORY_WARNING;
+   else if (kind == NETPLAY_NOTICE_ERROR)
+      category = MESSAGE_QUEUE_CATEGORY_ERROR;
+
+   runloop_msg_queue_push(text, len, 1, 180, false, NULL,
+         MESSAGE_QUEUE_ICON_DEFAULT, category);
+}
+
 const struct netplay_settings *netplay_settings(void)
 {
    static struct netplay_settings current;
@@ -1309,13 +1402,13 @@ bool netplay_handshake_init(netplay_t *netplay,
    {
       if ((netplay->flags & NETPLAY_FLAG_IS_SERVER))
       {
-         _msg = msg_hash_to_str(MSG_FAILED_TO_CONNECT_TO_CLIENT);
+         _msg = netplay_msg_str(NETPLAY_MSG_FAILED_TO_CONNECT_TO_CLIENT);
          netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
          return false;
       }
       else
       {
-         _msg = msg_hash_to_str(MSG_FAILED_TO_CONNECT_TO_HOST);
+         _msg = netplay_msg_str(NETPLAY_MSG_FAILED_TO_CONNECT_TO_HOST);
          netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
          goto error;
       }
@@ -1347,15 +1440,15 @@ bool netplay_handshake_init(netplay_t *netplay,
          case NETPLAY_MAGIC:
             break;
          case FULL_MAGIC:
-            _msg = msg_hash_to_str(MSG_NETPLAY_HOST_FULL);
+            _msg = netplay_msg_str(NETPLAY_MSG_HOST_FULL);
             netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
             goto error;
          case BANNED_MAGIC:
-            _msg = msg_hash_to_str(MSG_NETPLAY_BANNED);
+            _msg = netplay_msg_str(NETPLAY_MSG_BANNED);
             netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
             goto error;
          default:
-            _msg = msg_hash_to_str(MSG_NETPLAY_NOT_RETROARCH);
+            _msg = netplay_msg_str(NETPLAY_MSG_NOT_RETROARCH);
             netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
             goto error;
       }
@@ -1365,13 +1458,13 @@ bool netplay_handshake_init(netplay_t *netplay,
    {
       if ((netplay->flags & NETPLAY_FLAG_IS_SERVER))
       {
-         _msg = msg_hash_to_str(MSG_FAILED_TO_RECEIVE_HEADER_FROM_CLIENT);
+         _msg = netplay_msg_str(NETPLAY_MSG_FAILED_TO_RECEIVE_HEADER_FROM_CLIENT);
          netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
          return false;
       }
       else
       {
-         _msg = msg_hash_to_str(MSG_FAILED_TO_RECEIVE_HEADER_FROM_HOST);
+         _msg = netplay_msg_str(NETPLAY_MSG_FAILED_TO_RECEIVE_HEADER_FROM_HOST);
          netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
          goto error;
       }
@@ -1397,7 +1490,7 @@ bool netplay_handshake_init(netplay_t *netplay,
          /* Send it so that a proper notification can be shown there. */
          netplay_handshake_init_send(netplay, connection, 0);
 
-         _msg = msg_hash_to_str(MSG_NETPLAY_OUT_OF_DATE);
+         _msg = netplay_msg_str(NETPLAY_MSG_OUT_OF_DATE);
          netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
          return false;
       }
@@ -1417,7 +1510,7 @@ bool netplay_handshake_init(netplay_t *netplay,
       if (connection->netplay_protocol < LOW_NETPLAY_PROTOCOL_VERSION ||
             connection->netplay_protocol > HIGH_NETPLAY_PROTOCOL_VERSION)
       {
-         _msg = msg_hash_to_str(MSG_NETPLAY_OUT_OF_DATE);
+         _msg = netplay_msg_str(NETPLAY_MSG_OUT_OF_DATE);
          netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
          goto error;
       }
@@ -1428,7 +1521,7 @@ bool netplay_handshake_init(netplay_t *netplay,
    {
       if (ntohl(header[1]) != NETPLAY_PLATFORM_MAGIC)
       {
-         _msg = msg_hash_to_str(MSG_NETPLAY_PLATFORM_DEPENDENT);
+         _msg = netplay_msg_str(NETPLAY_MSG_PLATFORM_DEPENDENT);
          netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
 
          if ((netplay->flags & NETPLAY_FLAG_IS_SERVER))
@@ -1440,7 +1533,7 @@ bool netplay_handshake_init(netplay_t *netplay,
    {
       if (netplay_endian_mismatch(NETPLAY_PLATFORM_MAGIC, ntohl(header[1])))
       {
-         _msg = msg_hash_to_str(MSG_NETPLAY_ENDIAN_DEPENDENT);
+         _msg = netplay_msg_str(NETPLAY_MSG_ENDIAN_DEPENDENT);
          netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
 
          if ((netplay->flags & NETPLAY_FLAG_IS_SERVER))
@@ -1454,11 +1547,10 @@ bool netplay_handshake_init(netplay_t *netplay,
       const struct netplay_settings *settings = netplay_settings();
 
       /* We allow the connection but warn that this could cause issues. */
-      _msg = msg_hash_to_str(MSG_NETPLAY_DIFFERENT_VERSIONS);
+      _msg = netplay_msg_str(NETPLAY_MSG_DIFFERENT_VERSIONS);
       netplay_log(NETPLAY_LOG_WARN, "[Netplay] %s\n", _msg);
       if (!(netplay->flags & NETPLAY_FLAG_IS_SERVER) && settings->extra_notifications)
-         runloop_msg_queue_push(_msg, strlen(_msg), 1, 180, false, NULL,
-            MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_INFO);
+         netplay_notice(NETPLAY_NOTICE_INFO, _msg, strlen(_msg));
    }
 
    /* Check what compression is supported */
@@ -1496,8 +1588,7 @@ bool netplay_handshake_init(netplay_t *netplay,
    return true;
 
 error:
-   runloop_msg_queue_push(_msg, strlen(_msg), 1, 180, false, NULL,
-      MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_INFO);
+   netplay_notice(NETPLAY_NOTICE_INFO, _msg, strlen(_msg));
 
    return false;
 }
@@ -1514,10 +1605,10 @@ static void netplay_handshake_ready(netplay_t *netplay,
       unsigned slot = (unsigned)(connection - netplay->connections);
 
       _len = snprintf(msg, sizeof(msg),
-            msg_hash_to_str(MSG_GOT_CONNECTION_FROM),
+            netplay_msg_str(NETPLAY_MSG_GOT_CONNECTION_FROM),
             connection->nick);
 
-      netplay_log(NETPLAY_LOG_INFO, "[Netplay] %s %u\n", msg_hash_to_str(MSG_CONNECTION_SLOT),
+      netplay_log(NETPLAY_LOG_INFO, "[Netplay] %s %u\n", netplay_msg_str(NETPLAY_MSG_CONNECTION_SLOT),
          slot);
 
       /* Send them the savestate */
@@ -1525,7 +1616,7 @@ static void netplay_handshake_ready(netplay_t *netplay,
    }
    else
    {
-      _len  = strlcpy(msg, msg_hash_to_str(MSG_CONNECTED_TO),
+      _len  = strlcpy(msg, netplay_msg_str(NETPLAY_MSG_CONNECTED_TO),
             sizeof(msg));
       _len += snprintf(msg + _len, sizeof(msg) - _len, ": \"%s\"",
             connection->nick);
@@ -1537,8 +1628,7 @@ static void netplay_handshake_ready(netplay_t *netplay,
       but not as useful to the server.
       Let it be optional if server. */
    if (!(netplay->flags & NETPLAY_FLAG_IS_SERVER) || settings->extra_notifications)
-      runloop_msg_queue_push(msg, _len, 1, 180, false, NULL,
-         MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_INFO);
+      netplay_notice(NETPLAY_NOTICE_INFO, msg, _len);
 }
 
 /**
@@ -1801,12 +1891,11 @@ static bool netplay_handshake_pre_nick(netplay_t *netplay,
       const char *_msg = NULL;
 
       if ((netplay->flags & NETPLAY_FLAG_IS_SERVER))
-         _msg = msg_hash_to_str(MSG_FAILED_TO_GET_NICKNAME_FROM_CLIENT);
+         _msg = netplay_msg_str(NETPLAY_MSG_FAILED_TO_GET_NICKNAME_FROM_CLIENT);
       else
       {
-         _msg = msg_hash_to_str(MSG_FAILED_TO_RECEIVE_NICKNAME_FROM_HOST);
-         runloop_msg_queue_push(_msg, strlen(_msg), 1, 180, false, NULL,
-            MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_INFO);
+         _msg = netplay_msg_str(NETPLAY_MSG_FAILED_TO_RECEIVE_NICKNAME_FROM_HOST);
+         netplay_notice(NETPLAY_NOTICE_INFO, _msg, strlen(_msg));
       }
 
       netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
@@ -1943,10 +2032,9 @@ static bool netplay_handshake_pre_info(netplay_t *netplay,
       if (!(netplay->flags & NETPLAY_FLAG_IS_SERVER))
       {
          const char *_msg =
-            msg_hash_to_str(MSG_NETPLAY_INCORRECT_PASSWORD);
+            netplay_msg_str(NETPLAY_MSG_INCORRECT_PASSWORD);
          netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
-         runloop_msg_queue_push(_msg, strlen(_msg), 1, 180, false, NULL,
-            MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_INFO);
+         netplay_notice(NETPLAY_NOTICE_INFO, _msg, strlen(_msg));
          return false;
       }
    }
@@ -1996,11 +2084,10 @@ static bool netplay_handshake_pre_info(netplay_t *netplay,
             info_buf.core_name, system->library_name))
       {
          /* Wrong core! */
-         const char *_msg = msg_hash_to_str(MSG_NETPLAY_DIFFERENT_CORES);
+         const char *_msg = netplay_msg_str(NETPLAY_MSG_DIFFERENT_CORES);
          netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
          if (!(netplay->flags & NETPLAY_FLAG_IS_SERVER))
-            runloop_msg_queue_push(_msg, strlen(_msg), 1, 180, false, NULL,
-               MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_ERROR);
+            netplay_notice(NETPLAY_NOTICE_ERROR, _msg, strlen(_msg));
          return false;
       }
 
@@ -2021,8 +2108,7 @@ static bool netplay_handshake_pre_info(netplay_t *netplay,
                MSG_NETPLAY_DIFFERENT_CORE_VERSIONS);
          netplay_log(NETPLAY_LOG_WARN, "[Netplay] %s\n", _msg);
          if (!(netplay->flags & NETPLAY_FLAG_IS_SERVER) && extra_notifications)
-            runloop_msg_queue_push(_msg, strlen(_msg), 1, 180, false, NULL,
-               MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_WARNING);
+            netplay_notice(NETPLAY_NOTICE_WARNING, _msg, strlen(_msg));
       }
    }
 
@@ -2037,8 +2123,7 @@ static bool netplay_handshake_pre_info(netplay_t *netplay,
             MSG_CONTENT_NETPACKET_CRC32S_DIFFER : MSG_CONTENT_CRC32S_DIFFER);
       netplay_log(NETPLAY_LOG_WARN, "[Netplay] %s\n", _msg);
       if (!(netplay->flags & NETPLAY_FLAG_IS_SERVER) && extra_notifications)
-         runloop_msg_queue_push(_msg, strlen(_msg), 1, 180, false, NULL,
-            MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_WARNING);
+         netplay_notice(NETPLAY_NOTICE_WARNING, _msg, strlen(_msg));
    }
 
    /* Now switch to the right mode */
@@ -2120,10 +2205,9 @@ static bool netplay_handshake_pre_sync(netplay_t *netplay,
 
    RECV(cmd, sizeof(cmd))
    {
-      const char *_msg = msg_hash_to_str(MSG_PING_TOO_HIGH);
+      const char *_msg = netplay_msg_str(NETPLAY_MSG_PING_TOO_HIGH);
       netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n", _msg);
-      runloop_msg_queue_push(_msg, strlen(_msg), 1, 180, false, NULL,
-         MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_INFO);
+      netplay_notice(NETPLAY_NOTICE_INFO, _msg, strlen(_msg));
       return false;
    }
 
@@ -2234,10 +2318,9 @@ static bool netplay_handshake_pre_sync(netplay_t *netplay,
 
       memcpy(netplay->nick, new_nick, sizeof(netplay->nick));
       _len = snprintf(msg, sizeof(msg),
-         msg_hash_to_str(MSG_NETPLAY_CHANGED_NICK), new_nick);
+         netplay_msg_str(NETPLAY_MSG_CHANGED_NICK), new_nick);
       netplay_log(NETPLAY_LOG_INFO, "[Netplay] %s\n", msg);
-      runloop_msg_queue_push(msg, _len, 1, 180, false, NULL,
-         MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_INFO);
+      netplay_notice(NETPLAY_NOTICE_INFO, msg, _len);
    }
 
    /* Now check the SRAM, but ignore it when using netpacket interface */
@@ -2278,7 +2361,7 @@ static bool netplay_handshake_pre_sync(netplay_t *netplay,
       {
          free(sram_buf);
          netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n",
-            msg_hash_to_str(MSG_FAILED_TO_RECEIVE_SRAM_DATA_FROM_HOST));
+            netplay_msg_str(NETPLAY_MSG_FAILED_TO_RECEIVE_SRAM_DATA_FROM_HOST));
          return false;
       }
       if (recvd < (ssize_t)remote_sram_size)
@@ -2312,7 +2395,7 @@ static bool netplay_handshake_pre_sync(netplay_t *netplay,
                   sizeof(sram_buf) : remote_sram_size)
          {
             netplay_log(NETPLAY_LOG_ERROR, "[Netplay] %s\n",
-               msg_hash_to_str(MSG_FAILED_TO_RECEIVE_SRAM_DATA_FROM_HOST));
+               netplay_msg_str(NETPLAY_MSG_FAILED_TO_RECEIVE_SRAM_DATA_FROM_HOST));
             return false;
          }
          remote_sram_size -= recvd;
@@ -5083,16 +5166,16 @@ static void netplay_hangup(netplay_t *netplay,
       if (*connection->nick)
       {
          snprintf(msg, sizeof(msg),
-            msg_hash_to_str(MSG_NETPLAY_SERVER_NAMED_HANGUP),
+            netplay_msg_str(NETPLAY_MSG_SERVER_NAMED_HANGUP),
             connection->nick);
          _msg = msg;
       }
       else
-         _msg = msg_hash_to_str(MSG_NETPLAY_SERVER_HANGUP);
+         _msg = netplay_msg_str(NETPLAY_MSG_SERVER_HANGUP);
    }
    else
    {
-      _msg = msg_hash_to_str(MSG_NETPLAY_CLIENT_HANGUP);
+      _msg = netplay_msg_str(NETPLAY_MSG_CLIENT_HANGUP);
 #ifdef HAVE_PRESENCE
       {
          presence_userdata_t userdata;
@@ -5113,8 +5196,7 @@ static void netplay_hangup(netplay_t *netplay,
     * Let it be optional if server and the client wasn't playing. */
    if (!(netplay->flags & NETPLAY_FLAG_IS_SERVER) || was_playing ||
          settings->extra_notifications)
-      runloop_msg_queue_push(_msg, strlen(_msg), 1, 180, false, NULL,
-         MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_INFO);
+      netplay_notice(NETPLAY_NOTICE_INFO, _msg, strlen(_msg));
 
    socket_close(connection->fd);
    connection->flags &= ~NETPLAY_CONN_FLAG_ACTIVE;
@@ -5503,12 +5585,12 @@ static void netplay_announce_play_spectate(netplay_t *netplay,
          if (nick)
          {
             snprintf(msg, sizeof(msg),
-               msg_hash_to_str(MSG_NETPLAY_PLAYER_S_LEFT),
+               netplay_msg_str(NETPLAY_MSG_PLAYER_S_LEFT),
                NETPLAY_NICK_LEN, nick);
             _msg = msg;
          }
          else
-            _msg = msg_hash_to_str(MSG_NETPLAY_YOU_HAVE_LEFT_THE_GAME);
+            _msg = netplay_msg_str(NETPLAY_MSG_YOU_HAVE_LEFT_THE_GAME);
          break;
       case NETPLAY_CONNECTION_PLAYING:
       case NETPLAY_CONNECTION_SLAVE:
@@ -5542,11 +5624,11 @@ static void netplay_announce_play_spectate(netplay_t *netplay,
             /* Only have one device, simpler message */
             if (nick)
                _len = snprintf(msg, sizeof(msg),
-                  msg_hash_to_str(MSG_NETPLAY_S_HAS_JOINED_AS_PLAYER_N),
+                  netplay_msg_str(NETPLAY_MSG_S_HAS_JOINED_AS_PLAYER_N),
                   NETPLAY_NICK_LEN, nick, one_device + 1);
             else
                _len = snprintf(msg, sizeof(msg),
-                  msg_hash_to_str(MSG_NETPLAY_YOU_HAVE_JOINED_AS_PLAYER_N),
+                  netplay_msg_str(NETPLAY_MSG_YOU_HAVE_JOINED_AS_PLAYER_N),
                   one_device + 1);
          }
          else
@@ -5568,11 +5650,11 @@ static void netplay_announce_play_spectate(netplay_t *netplay,
             /* Then we make the final string */
             if (nick)
                _len = snprintf(msg, sizeof(msg),
-                  msg_hash_to_str(MSG_NETPLAY_S_HAS_JOINED_WITH_INPUT_DEVICES_S),
+                  netplay_msg_str(NETPLAY_MSG_S_HAS_JOINED_WITH_INPUT_DEVICES_S),
                   NETPLAY_NICK_LEN, nick, sizeof(device_str), device_str);
             else
                _len = snprintf(msg, sizeof(msg),
-                  msg_hash_to_str(MSG_NETPLAY_YOU_HAVE_JOINED_WITH_INPUT_DEVICES_S),
+                  netplay_msg_str(NETPLAY_MSG_YOU_HAVE_JOINED_WITH_INPUT_DEVICES_S),
                   sizeof(device_str), device_str);
          }
 
@@ -5602,8 +5684,7 @@ static void netplay_announce_play_spectate(netplay_t *netplay,
 #endif
 
    netplay_log(NETPLAY_LOG_INFO, "[Netplay] %s\n", _msg);
-   runloop_msg_queue_push(_msg, strlen(_msg), 1, 180, false, NULL,
-      MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_INFO);
+   netplay_notice(NETPLAY_NOTICE_INFO, _msg, strlen(_msg));
 }
 
 /**
@@ -5729,8 +5810,7 @@ static void netplay_handle_play_spectate(netplay_t *netplay,
                         const char *_msg = msg_hash_to_str(
                            MSG_NETPLAY_CANNOT_PLAY_NOT_AVAILABLE);
                         netplay_log(NETPLAY_LOG_INFO, "[Netplay] %s\n", _msg);
-                        runloop_msg_queue_push(_msg, strlen(_msg), 1, 180, false, NULL,
-                           MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_INFO);
+                        netplay_notice(NETPLAY_NOTICE_INFO, _msg, strlen(_msg));
                      }
                      return;
                   }
@@ -5794,8 +5874,7 @@ static void netplay_handle_play_spectate(netplay_t *netplay,
                         const char *_msg = msg_hash_to_str(
                            MSG_NETPLAY_CANNOT_PLAY_NO_SLOTS);
                         netplay_log(NETPLAY_LOG_INFO, "[Netplay] %s\n", _msg);
-                        runloop_msg_queue_push(_msg, strlen(_msg), 1, 180, false, NULL,
-                           MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_INFO);
+                        netplay_notice(NETPLAY_NOTICE_INFO, _msg, strlen(_msg));
                      }
                      return;
                   }
@@ -6821,21 +6900,20 @@ static bool netplay_get_cmd(netplay_t *netplay,
             switch (reason)
             {
                case NETPLAY_CMD_MODE_REFUSED_REASON_UNPRIVILEGED:
-                  _msg = msg_hash_to_str(MSG_NETPLAY_CANNOT_PLAY_UNPRIVILEGED);
+                  _msg = netplay_msg_str(NETPLAY_MSG_CANNOT_PLAY_UNPRIVILEGED);
                   break;
                case NETPLAY_CMD_MODE_REFUSED_REASON_NO_SLOTS:
-                  _msg = msg_hash_to_str(MSG_NETPLAY_CANNOT_PLAY_NO_SLOTS);
+                  _msg = netplay_msg_str(NETPLAY_MSG_CANNOT_PLAY_NO_SLOTS);
                   break;
                case NETPLAY_CMD_MODE_REFUSED_REASON_NOT_AVAILABLE:
-                  _msg = msg_hash_to_str(MSG_NETPLAY_CANNOT_PLAY_NOT_AVAILABLE);
+                  _msg = netplay_msg_str(NETPLAY_MSG_CANNOT_PLAY_NOT_AVAILABLE);
                   break;
                default:
-                  _msg = msg_hash_to_str(MSG_NETPLAY_CANNOT_PLAY);
+                  _msg = netplay_msg_str(NETPLAY_MSG_CANNOT_PLAY);
             }
 
             netplay_log(NETPLAY_LOG_INFO, "[Netplay] %s\n", _msg);
-            runloop_msg_queue_push(_msg, strlen(_msg), 1, 180, false, NULL,
-               MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_INFO);
+            netplay_notice(NETPLAY_NOTICE_INFO, _msg, strlen(_msg));
          }
 #ifdef HAVE_CHEEVOS
          rcheevos_spectating_changed(); /* synchronize mode */
@@ -7297,7 +7375,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
 
                /* Inform peers */
                _len = snprintf(msg, sizeof(msg),
-                  msg_hash_to_str(MSG_NETPLAY_PEER_PAUSED), connection->nick);
+                  netplay_msg_str(NETPLAY_MSG_PEER_PAUSED), connection->nick);
                netplay_send_raw_cmd_all(netplay, connection, NETPLAY_CMD_PAUSE,
                   connection->nick, sizeof(connection->nick));
 
@@ -7309,15 +7387,14 @@ static bool netplay_get_cmd(netplay_t *netplay,
             {
                STRING_SAFE(nick, sizeof(nick));
                _len = snprintf(msg, sizeof(msg),
-                  msg_hash_to_str(MSG_NETPLAY_PEER_PAUSED), nick);
+                  netplay_msg_str(NETPLAY_MSG_PEER_PAUSED), nick);
             }
 
             connection->flags     |= NETPLAY_CONN_FLAG_PAUSED;
             netplay->flags |= NETPLAY_FLAG_REMOTE_PAUSED;
 
             netplay_log(NETPLAY_LOG_INFO, "[Netplay] %s\n", msg);
-            runloop_msg_queue_push(msg, _len, 1, 180, false, NULL,
-               MESSAGE_QUEUE_ICON_DEFAULT, MESSAGE_QUEUE_CATEGORY_INFO);
+            netplay_notice(NETPLAY_NOTICE_INFO, msg, _len);
             break;
          }
 
@@ -7574,7 +7651,7 @@ static bool netplay_get_cmd(netplay_t *netplay,
             }
 
             netplay_log(NETPLAY_LOG_WARN, "[Netplay] %s\n",
-               msg_hash_to_str(MSG_UNKNOWN_NETPLAY_COMMAND_RECEIVED));
+               netplay_msg_str(NETPLAY_MSG_UNKNOWN_NETPLAY_COMMAND_RECEIVED));
          }
          break;
    }
