@@ -15,7 +15,8 @@
 /* A headless frontend that joins a RetroArch host through the netplay
  * library, with the e2e test core linked in. It plays 800 frames as
  * player two, moving the left stick and pressing B, then exits 0 if
- * it played them all and replayed at least one after a rollback.
+ * it played them all, replayed at least one after a rollback, and its
+ * notices came in the words it gave for two messages.
  *
  *   netplay_session_client ADDRESS PORT */
 
@@ -29,6 +30,9 @@
 static netplay_session_t *session;
 static unsigned live_frames;
 static unsigned replayed_frames;
+/* Notices in the frontend's own words: one plain, one filled in */
+static bool worded_connected;
+static bool worded_joined;
 
 static bool RETRO_CALLCONV environment(unsigned command, void *data)
 {
@@ -126,6 +130,37 @@ static void log_line(void *userdata, enum netplay_session_log_level level,
       fprintf(stderr, "%s\n", line);
 }
 
+/* Word two messages as a translating frontend would; English for the
+ * rest */
+static const char *message(void *userdata,
+      enum netplay_session_message message)
+{
+   (void)userdata;
+   switch (message)
+   {
+      case NETPLAY_SESSION_MSG_CONNECTED_TO:
+         return "Worded: connected to";
+      case NETPLAY_SESSION_MSG_YOU_HAVE_JOINED_AS_PLAYER_N:
+         return "Worded: playing as %u";
+      default:
+         break;
+   }
+   return NULL;
+}
+
+static void notice(void *userdata, enum netplay_session_notice_kind kind,
+      const char *text)
+{
+   (void)userdata;
+   (void)kind;
+   fprintf(stderr, "Notice: %s\n", text);
+   if (!strncmp(text, "Worded: connected to", 20))
+      worded_connected = true;
+   /* The session may add the ping after it */
+   if (!strncmp(text, "Worded: playing as 2", 20))
+      worded_joined = true;
+}
+
 int main(int argc, char **argv)
 {
    struct retro_system_info info;
@@ -162,6 +197,8 @@ int main(int argc, char **argv)
    runtime.read_input     = read_input;
    runtime.get_memory     = get_memory;
    runtime.log            = log_line;
+   runtime.message        = message;
+   runtime.notice         = notice;
 
    memset(&config, 0, sizeof(config));
    config.address  = argv[1];
@@ -191,7 +228,9 @@ int main(int argc, char **argv)
          }
          fprintf(stderr, "Played %u frames, replayed %u\n",
                frames_played, replayed_frames);
-         if (played && frames_played == 800 && replayed_frames)
+         if (!worded_connected || !worded_joined)
+            fprintf(stderr, "Missing a notice in the frontend's words\n");
+         else if (played && frames_played == 800 && replayed_frames)
             result = 0;
          netplay_session_close(session);
          session = NULL;

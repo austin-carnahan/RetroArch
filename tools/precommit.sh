@@ -98,6 +98,10 @@ if has '^\.github/workflows/|(^|/)Makefile[^/]*$'; then
    run "workflow paths filters" $PY tools/ci_paths.py --check
 fi
 
+if has '^(network/netplay/|intl/msg_hash_us\.h$|tools/netplay_strings\.py$)'; then
+   run "netplay library messages" $PY tools/netplay_strings.py --check
+fi
+
 if [ -n "$failed" ]; then
    echo
    echo "precommit: failed:$failed"

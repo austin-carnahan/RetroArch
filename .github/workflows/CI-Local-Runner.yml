@@ -84,6 +84,15 @@ jobs:
           # filter written by tools/ci_paths.py out of date.
           python3 tools/ci_paths.py --check
 
+      - name: The netplay library's messages follow RetroArch's
+        shell: bash
+        run: |
+          set -eu
+          # netplay_session.h and netplay_session.c carry the engine's
+          # messages and their English text from intl/msg_hash_us.h,
+          # written by tools/netplay_strings.py.
+          python3 tools/netplay_strings.py --check
+
       - name: compile_commands.py self-test
         shell: bash
         run: |
